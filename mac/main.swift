@@ -144,10 +144,9 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                       backing: .buffered, defer: false)
     static var children: [Companion] = []
     var occupied = false
+    var importing = false
     var anchor = NSEvent.mouseLocation
     var view: WKWebView!
-    var pickedSource: SCContentFilter?
-    var pickedMode: String?
     var source: CGRect?
     var display: NSScreen?
     var context = ["app": "", "quote": ""]
@@ -159,7 +158,7 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
     let bubble = BubblePanel(contentRect: CGRect(x: 0,y: 0,width: 24,height: 24),
                          styleMask: [.borderless,.nonactivatingPanel], backing: .buffered, defer: false)
     var selectionWork: DispatchWorkItem?
-    var pendingSelection: (pid_t, String)?
+    var pendingSelection: (pid:pid_t, text:String, point:NSPoint)?
     var windowID: CGWindowID?
     var sourcePID: pid_t?
     var height: CGFloat = 228
@@ -243,7 +242,7 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         bubble.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary]
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown,.leftMouseDragged,.leftMouseUp,.rightMouseDown,.scrollWheel]) { [weak self] event in
             guard let self else { return }
-            guard self.bubbles else { return }
+            guard self.bubbles, !Sharing.shared.isPicking else { return }
             let point = NSEvent.mouseLocation
             if event.type == .leftMouseDragged {
                 self.dragged = true
@@ -266,28 +265,26 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
             }
             if event.type == .leftMouseUp {
                 self.updateDirection(point)
-                self.checkHighlight(app,point)
+                self.checkHighlight(app,point,multiClick:event.clickCount >= 2)
             }
         }
     }
 
-    func checkHighlight(_ app:NSRunningApplication, _ point:NSPoint) {
-            let work = DispatchWorkItem { [weak self] in
-                guard let self, app.isActive,
-                      let area = NSScreen.screens.first(where: { $0.frame.contains(point) })?.visibleFrame else { return }
-                let text = selectedText(app,at:point)
-                // Unsupported apps can still open a blank comment without reading the clipboard.
-                if text.isEmpty {
-                    let dx = abs(point.x-self.dragStart.x), dy = abs(point.y-self.dragStart.y)
-                    guard self.dragged, hypot(dx,dy) >= 8 else { return }
-                }
-                self.bubble.contentView?.toolTip = text.isEmpty ? "Copy selection into Margin" : "Ask Margin"
-                self.pendingSelection = (app.processIdentifier, text)
-                self.pop(at:point,in:area)
-                let expiry = DispatchWorkItem { [weak self] in self?.dismissBubble() }
-                self.selectionWork = expiry
-                DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: expiry)
-            }
+    func checkHighlight(_ app:NSRunningApplication, _ point:NSPoint, multiClick:Bool) {
+        let gesture = multiClick || (dragged && hypot(point.x-dragStart.x,point.y-dragStart.y) >= 8)
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.bubbles, app.isActive, app != .current, !Sharing.shared.isPicking,
+                  let area = NSScreen.screens.first(where: { $0.frame.contains(point) })?.visibleFrame else { return }
+            let text = selectedText(app,at:point)
+            guard !text.isEmpty || gesture else { return }
+            self.bubble.contentView?.toolTip = !text.isEmpty ? "Ask Margin" :
+                AXIsProcessTrusted() ? "Copy selection into Margin" : "Set up selection access or paste a passage"
+            self.pendingSelection = (app.processIdentifier, text, point)
+            self.pop(at:point,in:area)
+            let expiry = DispatchWorkItem { [weak self] in self?.dismissBubble() }
+            self.selectionWork = expiry
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: expiry)
+        }
         selectionWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
     }
@@ -299,18 +296,16 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
     }
 
     @objc func useSelection() {
-        guard let (pid, text) = pendingSelection, pid == NSWorkspace.shared.frontmostApplication?.processIdentifier else {
+        guard let (pid, text, point) = pendingSelection, let app = NSWorkspace.shared.frontmostApplication, pid == app.processIdentifier else {
             dismissBubble(); return
         }
         dismissBubble()
-        guard let app = NSWorkspace.shared.frontmostApplication else { return }
-        let point = lastDrag
         Task { @MainActor in
             var picked = text.isEmpty ? selectedText(app,at:point) : text
             if picked.isEmpty { picked = await copySelection(app) }
             guard app.isActive else { return }
-            if occupied || collapsed { openComment(picked,fromBubble:true,point:point) }
-            else { present(picked,fromBubble:true,point:point) }
+            if occupied || importing || collapsed { openComment(picked,origin:.bubble,point:point) }
+            else { present(picked,origin:.bubble,point:point) }
         }
     }
 
@@ -341,17 +336,26 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
 
 
 
+    enum Origin { case shortcut, bubble, service }
+
     @objc func askMargin(_ pasteboard:NSPasteboard, userData:String?, error:AutoreleasingUnsafeMutablePointer<NSString?>) {
         guard let text = pasteboard.string(forType:.string), !text.isEmpty else { return }
-        let excerpt = String(text.prefix(2400))
-        if occupied || collapsed { openComment(excerpt) } else { present(excerpt) }
+        let excerpt = String(text.trimmingCharacters(in:.whitespacesAndNewlines).prefix(2400))
+        guard !excerpt.isEmpty else { return }
+        dismissBubble()
+        if occupied || importing || collapsed || Sharing.shared.isPicking || panel.settingsFrame != nil {
+            openComment(excerpt,origin:.service)
+        }
+        else { present(excerpt,origin:.service) }
     }
 
     func preferences() throws -> [String:Any] {
         let commands = Commands.shared
         return ["bindings":try JSONSerialization.jsonObject(with:JSONEncoder().encode(commands.bindings)),
                 "hint":commands.hint, "warning":commands.warning, "path":Bundle.main.bundlePath,
-                "access":AXIsProcessTrusted(), "screen":CGPreflightScreenCaptureAccess()]
+                "access":AXIsProcessTrusted(), "screen":CGPreflightScreenCaptureAccess(),
+                "accessPane":ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
+                    ? "Device Control and Data Access" : "Accessibility"]
     }
 
     func publishPreferences() {
@@ -403,6 +407,20 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
     }
 
     @objc func showPanel() {
+        guard !Sharing.shared.isPicking else { return }
+        // Take the selection before restoring a pin. A key nonactivating panel
+        // can still have the original document behind it with the same selection.
+        // A shortcut must not send Copy when nothing is selected.
+        if !(NSApp.keyWindow is Panel), let app = NSWorkspace.shared.frontmostApplication, app != .current {
+            let point = NSEvent.mouseLocation
+            let text = selectedText(app,at:point)
+            if !text.isEmpty {
+                dismissBubble()
+                if occupied || importing || collapsed { openComment(text,point:point) }
+                else { present(text,point:point) }
+                return
+            }
+        }
         if collapsed { restore(); return }
         if let key = NSApp.keyWindow as? Panel {
             if key.settingsFrame != nil {
@@ -412,24 +430,18 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
             } else { dismissPanel() }
             return
         }
-        if occupied, let app = NSWorkspace.shared.frontmostApplication {
-            let text = selectedText(app)
-            if !text.isEmpty { openComment(text); return }
-        }
-        present(nil)
+        if !importing { present("") }
     }
 
-    func openComment(_ text: String, fromBubble:Bool = false, point:CGPoint? = nil) {
+    func openComment(_ text: String, origin:Origin = .shortcut, point:CGPoint? = nil) {
         let child = Companion()
         Self.children.append(child)
         child.setupPanel()
-        child.present(text,fromBubble:fromBubble,point:point)
+        child.present(text,origin:origin,point:point)
     }
 
-    func present(_ selection: String?, fromBubble:Bool = false, point:CGPoint? = nil) {
+    func present(_ selection: String, origin:Origin = .shortcut, point:CGPoint? = nil) {
         anchor = point ?? NSEvent.mouseLocation
-        pickedMode = nil
-        pickedSource = nil
         document = nil
         pinPoint = nil
         panel.manual = false
@@ -438,8 +450,12 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         source = nil
         windowID = nil
         sourcePID = nil
-        context = ["app": "", "quote": ""]
-        if let app = NSWorkspace.shared.frontmostApplication, app != NSRunningApplication.current {
+        context = ["app": "", "quote": selection]
+        // Services supplies a pasteboard, not a reliable source process. Never
+        // capture a different foreground window alongside the shared passage.
+        if origin == .service {
+            context["app"] = "Services"
+        } else if let app = NSWorkspace.shared.frontmostApplication, app != .current {
             sourcePID = app.processIdentifier
             context["app"] = app.localizedName
             let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
@@ -453,14 +469,13 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                     if rect.contains(anchor) { break }
                 }
             }
-            context["quote"] = selection ?? selectedText(app,at:anchor)
         }
-        if let selection { context["quote"] = selection }
         if let sourcePID { document = DocumentAnchor.locate(pid:sourcePID,point:anchor) }
-        if fromBubble && selection == "" { context["paste"] = "yes" }
+        if origin == .bubble && selection == "" { context["paste"] = "yes" }
         context["bubbles"] = bubbles ? "yes" : "no"
         context["access"] = AXIsProcessTrusted() ? "yes" : "no"
-        context["mode"] = UserDefaults.standard.string(forKey: "mode") ?? (CGPreflightScreenCaptureAccess() ? "window" : "selection")
+        let mode = UserDefaults.standard.string(forKey:"mode") ?? (CGPreflightScreenCaptureAccess() ? "window" : "selection")
+        context["mode"] = origin == .service ? "selection" : mode
         display = NSScreen.screens.first(where: { $0.frame.contains(anchor) }) ?? NSScreen.screens.max { a, b in
             func score(_ s: NSScreen) -> CGFloat {
                 guard let source else { return s.frame.contains(NSEvent.mouseLocation) ? 1 : 0 }
@@ -571,36 +586,48 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                 return
             case "mode":
                 if text == "pickWindow" || text == "pickScreen" {
+                    guard !Sharing.shared.isPicking else { reply(nil,"Finish the open macOS picker first."); return }
+                    (NSApp.delegate as? Companion)?.dismissBubble()
+                    importing = true
+                    panel.orderOut(nil)
                     Sharing.shared.select(text == "pickWindow" ? "window" : "screen") { result in
-                        do {
-                            self.pickedSource = try result.get()
-                            self.pickedMode = text
-                            reply(true,nil)
-                        } catch { reply(nil,error.localizedDescription) }
+                        self.panel.makeKeyAndOrderFront(nil)
+                        self.panel.makeFirstResponder(self.view)
+                        Task { @MainActor in
+                            defer { self.importing = false }
+                            do {
+                                let image = try result.get()
+                                let text = try await Task.detached(priority:.userInitiated) { try recognize(image) }.value
+                                reply(text,nil)
+                            } catch { reply(nil,error.localizedDescription) }
+                        }
                     }
                     return
                 }
                 Task { @MainActor in
                     do {
+                        guard ["selection","window","screen"].contains(text) else { throw ContextError.missing }
+                        if text == "window" && (windowID == nil || sourcePID == nil) { throw ContextError.missing }
                         if text != "selection" { _ = try await captureSources() }
-                        pickedSource = nil
-                        pickedMode = nil
                         UserDefaults.standard.set(text,forKey:"mode")
                         reply(true,nil)
                     } catch { reply(nil,error.localizedDescription) }
                 }
                 return
+            case "selection":
+                guard let pid = sourcePID, let app = NSRunningApplication(processIdentifier:pid),
+                      app.isActive else { reply("",nil); return }
+                reply(selectedText(app,at:anchor),nil)
+                return
             case "bubble":
                 UserDefaults.standard.set(text == "off", forKey: "disableBubble")
-                dismissBubble()
+                (NSApp.delegate as? Companion)?.dismissBubble()
             case "read":
                 let id = display?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
                 let target = windowID, pid = sourcePID
-                let filter = pickedMode == text ? pickedSource : nil
                 Task { @MainActor in
                     do {
-                        if let filter { reply(try await recognizeSource(filter),nil) }
-                        else { reply(try await readContext(mode:text,window:target,pid:pid,display:id),nil) }
+                        reply(try await readContext(mode:text,window:target,pid:pid,display:id),nil)
                     }
                     catch { reply(nil,error.localizedDescription) }
                 }
@@ -665,6 +692,15 @@ if CommandLine.arguments.contains("--check-access") {
     print("Accessibility:", AXIsProcessTrusted())
     print("Post events:", CGPreflightPostEventAccess())
     print("Screen recording preflight:", CGPreflightScreenCaptureAccess())
+    // Optional bundle IDs test live AX access without printing document content.
+    for id in CommandLine.arguments.drop(while: { $0 != "--check-access" }).dropFirst() {
+        guard let target = NSRunningApplication.runningApplications(withBundleIdentifier:id).first else { continue }
+        let ax = AXUIElementCreateApplication(target.processIdentifier)
+        AXUIElementSetMessagingTimeout(ax,0.3)
+        var role: CFTypeRef?
+        let status = AXUIElementCopyAttributeValue(ax,kAXRoleAttribute as CFString,&role)
+        print(id,"AX role status:",status.rawValue,"has selection:",status == .success && !selectedText(target).isEmpty)
+    }
     exit(0)
 }
 

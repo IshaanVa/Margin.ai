@@ -2,64 +2,75 @@ import Cocoa
 import ScreenCaptureKit
 import Vision
 
-func selectedText(_ app: NSRunningApplication, at point:NSPoint? = nil) -> String {
-    guard AXIsProcessTrusted(), app != NSRunningApplication.current else { return "" }
-    let ax = AXUIElementCreateApplication(app.processIdentifier)
-    AXUIElementSetMessagingTimeout(ax, 0.15)
-    var focused: CFTypeRef?
-    if AXUIElementCopyAttributeValue(ax,kAXFocusedUIElementAttribute as CFString,&focused) == .success,
-       let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() {
-        let element = focused as! AXUIElement
-        if let text = selection(in:element), !text.isEmpty { return text }
-        if isSecure(element) { return "" }
-    }
-    // Documents and embedded web views can expose a selection only at the pointer.
-    if let point {
-        var hit: AXUIElement?
-        let y = NSScreen.screens[0].frame.maxY-point.y
-        if AXUIElementCopyElementAtPosition(ax,Float(point.x),Float(y),&hit) == .success, let hit {
-            return selection(in:hit) ?? ""
-        }
-    }
-    return ""
-}
-
-private func isSecure(_ element:AXUIElement) -> Bool {
-    var role: CFTypeRef?
-    AXUIElementCopyAttributeValue(element,kAXSubroleAttribute as CFString,&role)
-    return role as? String == "AXSecureTextField"
-}
-
-private func selection(in element:AXUIElement) -> String? {
+private func axAttribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     var value: CFTypeRef?
-    AXUIElementSetMessagingTimeout(element, 0.15)
-    guard !isSecure(element) else { return nil }
+    guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
+    return value
+}
+
+// Walk once. A secure field may expose a child as the focused or hit-tested element.
+private func selectionPath(_ element: AXUIElement) -> [AXUIElement]? {
+    var path = [AXUIElement]()
     var target = element
-    for _ in 0..<5 {
-        if AXUIElementCopyAttributeValue(target,kAXSelectedTextAttribute as CFString,&value) == .success,
-           let text = value as? String, !text.isEmpty {
-            return String(text.trimmingCharacters(in:.whitespacesAndNewlines).prefix(2400))
-        }
-        var range: CFTypeRef?
-        if AXUIElementCopyAttributeValue(target,kAXSelectedTextRangeAttribute as CFString,&range) == .success,
-           let range, AXUIElementCopyParameterizedAttributeValue(target,kAXStringForRangeParameterizedAttribute as CFString,range,&value) == .success,
-           let text = value as? String, !text.isEmpty {
-            return String(text.trimmingCharacters(in:.whitespacesAndNewlines).prefix(2400))
-        }
-        var parent: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(target,kAXParentAttribute as CFString,&parent) == .success,
-              let parent, CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+    for _ in 0..<8 {
+        AXUIElementSetMessagingTimeout(target, 0.12)
+        let role = axAttribute(target, kAXRoleAttribute) as? String
+        if role == "AXSecureTextField" || axAttribute(target, kAXSubroleAttribute) as? String == "AXSecureTextField" { return nil }
+        if role == kAXWindowRole || role == kAXApplicationRole { break }
+        path.append(target)
+        guard let parent = axAttribute(target, kAXParentAttribute),
+              CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
         target = parent as! AXUIElement
     }
+    return path
+}
+
+func selectedText(_ app: NSRunningApplication, at point:NSPoint? = nil) -> String {
+    guard AXIsProcessTrusted(), app != .current else { return "" }
+    let ax = AXUIElementCreateApplication(app.processIdentifier)
+    AXUIElementSetMessagingTimeout(ax, 0.15)
+    var visited = Set<AXUIElement>()
+    if let focused = axAttribute(ax, kAXFocusedUIElementAttribute), CFGetTypeID(focused) == AXUIElementGetTypeID() {
+        guard let path = selectionPath(focused as! AXUIElement) else { return "" }
+        if let text = selection(in:path, visited:&visited) { return text }
+    }
+    // Documents and embedded web views can expose a selection only at the pointer.
+    if let point, let top = NSScreen.screens.first?.frame.maxY {
+        var hit: AXUIElement?
+        if AXUIElementCopyElementAtPosition(ax,Float(point.x),Float(top-point.y),&hit) == .success,
+           let hit, let path = selectionPath(hit) {
+            return selection(in:path, visited:&visited) ?? ""
+        }
+    }
     return ""
+}
+
+private func selection(in path:[AXUIElement], visited:inout Set<AXUIElement>) -> String? {
+    func excerpt(_ value:CFTypeRef?) -> String? {
+        guard let text = (value as? String)?.trimmingCharacters(in:.whitespacesAndNewlines),
+              !text.isEmpty else { return nil }
+        return String(text.prefix(2400))
+    }
+    for target in path where visited.insert(target).inserted {
+        if let text = excerpt(axAttribute(target,kAXSelectedTextAttribute)) { return text }
+        // WebKit can expose a text marker range instead of a character range.
+        for (selection, query) in [(kAXSelectedTextRangeAttribute,kAXStringForRangeParameterizedAttribute),
+                                   ("AXSelectedTextMarkerRange","AXStringForTextMarkerRange")] {
+            var value: CFTypeRef?
+            if let range = axAttribute(target,selection),
+               AXUIElementCopyParameterizedAttributeValue(target,query as CFString,range,&value) == .success,
+               let text = excerpt(value) { return text }
+        }
+    }
+    return nil
 }
 
 enum ContextError: LocalizedError {
     case permission, missing, empty
     var errorDescription: String? {
         switch self {
-        case .permission: return "Use Choose window or Choose display, or check this copy in Permissions."
-        case .missing: return "Source unavailable. Open Margin again from the page or choose Selection only."
+        case .permission: return "Screen capture is off. Open ••• → Permissions & shortcuts → Screen settings, then add this copy and reopen Margin."
+        case .missing: return "No source window. Open Margin from the page or use Choose window…"
         case .empty: return "No readable text. Choose Selection only to continue."
         }
     }
@@ -94,18 +105,22 @@ func readContext(mode: String, window: CGWindowID?, pid: pid_t?, display: CGDire
     }) {
         filter = SCContentFilter(desktopIndependentWindow: target)
     } else { throw ContextError.missing }
-    return try await recognizeSource(filter)
+    return try recognize(await captureSource(filter))
 }
 
-func recognizeSource(_ filter:SCContentFilter) async throws -> String {
+func captureSource(_ filter:SCContentFilter) async throws -> CGImage {
     let config = SCStreamConfiguration()
     config.showsCursor = false
     guard filter.contentRect.width > 0, filter.contentRect.height > 0 else { throw ContextError.missing }
     let scale = min(CGFloat(filter.pointPixelScale), 3600 / max(filter.contentRect.width, filter.contentRect.height))
     config.width = Int(filter.contentRect.width * scale)
     config.height = Int(filter.contentRect.height * scale)
-    let image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config)
-    return try recognize(image)
+    let image: CGImage
+    do { image = try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: config) }
+    catch where (error as NSError).code == SCStreamError.Code.userDeclined.rawValue {
+        throw ContextError.permission
+    }
+    return image
 }
 
 // Ask only the loopback Ollama daemon and skip remote/cloud model aliases.
@@ -191,11 +206,12 @@ struct Library {
 // Only after an explicit bubble click. Never attach the previous clipboard.
 @MainActor
 func copySelection(_ app:NSRunningApplication) async -> String {
-    guard AXIsProcessTrusted(), app.isActive, app != .current else { return "" }
+    guard AXIsProcessTrusted(), CGPreflightPostEventAccess(), app.isActive, app != .current else { return "" }
     let ax = AXUIElementCreateApplication(app.processIdentifier)
-    var field: CFTypeRef?
-    if AXUIElementCopyAttributeValue(ax,kAXFocusedUIElementAttribute as CFString,&field) == .success,
-       let field, CFGetTypeID(field) == AXUIElementGetTypeID(), isSecure(field as! AXUIElement) { return "" }
+    AXUIElementSetMessagingTimeout(ax,0.15)
+    if let field = axAttribute(ax,kAXFocusedUIElementAttribute), CFGetTypeID(field) == AXUIElementGetTypeID(),
+       selectionPath(field as! AXUIElement) == nil { return "" }
+    guard app.isActive else { return "" }
     let pasteboard = NSPasteboard.general
     let before = pasteboard.changeCount
     for down in [true,false] {

@@ -139,9 +139,9 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <div id="choices" hidden></div>
 <dialog id="prefs" aria-label="Permissions and shortcuts">
 <div class="sticky"><div class="row"><h2>Settings</h2><button id="done">Done</button></div><small id="prefError" role="status"></small></div>
-<section><div class="row"><span>Accessibility</span><button id="axStatus">Check</button></div>
+<section><div class="row"><span id="accessPane">Accessibility</span><button id="axStatus">Check</button></div>
 <div class="row"><span>Screen recording</span><button id="screenStatus">Check</button></div>
-<small>In System Settings, grant access to this copy of Margin.</small>
+<small>If a switch is on but access fails, quit Margin, remove its entry and add this copy again in Privacy &amp; Security. Then reopen Margin.</small>
 <small id="appPath"></small>
 <div class="row"><button id="reveal">Show in Finder</button><button id="screenSettings">Screen settings…</button></div></section>
 <section><div class="row"><h2>Shortcuts</h2><button id="resetKeys">Reset</button></div>
@@ -163,7 +163,7 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 const $ = s => document.querySelector(s)
 const call = (action,text='',model='') => window.webkit.messageHandlers.margin.postMessage({action,text,model})
 const queue=[], model=$('#model'), pending=$('#pending')
-function occupancy(){call('occupied',current||busy||input.value||quote?'yes':'no')}
+function occupancy(){call('occupied',current||busy||input.value||quote||scope==='snapshot'?'yes':'no')}
 async function models(){
   const installed=await call('models')
   if(!Array.isArray(installed))return
@@ -199,7 +199,7 @@ function sizePanel(){
 }
 function error(e){$('#notice').textContent=e.message||String(e);sizePanel()}
 const mode=$('#mode')
-let scope='selection',wide=false,transcript='',bubble=true
+let scope='selection',wide=false,transcript='',bubble=true,changingMode=false
 function bubbleLabel(){ $('#bubble').textContent=(bubble?'Hide':'Show')+' selection bubble' }
 async function summon(context){
   if(!initialized){
@@ -209,28 +209,66 @@ async function summon(context){
   }
   if(busy){sizePanel();return}
   source=context
+  $('#snapshot')?.remove()
   scope=mode.value=context.mode||'selection'
   bubble=context.bubbles!=='no'
   bubbleLabel()
   applyPreferences(await call('preferences'))
-  $('#enable').hidden=source.access!=='no'||!bubble
   if(!input.value && (context.quote || !current))reset(context.quote)
   else render()
-  if(context.paste==='yes'&&!quote)error('No selection returned. Copy the text, then choose ••• → Attach copied text.')
+  if(context.paste==='yes'&&!quote)error(source.access==='no'
+    ? 'Accessibility is off. Use Set up automatic import or select text and use Services → Ask Margin.'
+    : 'No selection returned. Copy the text, then choose ••• → Attach copied text.')
 }
 mode.onchange=async()=>{
   const next=mode.value
-  mode.disabled=true
-  try{await call('mode',next);scope=next;$('#notice').textContent='';sizePanel()}
-  catch(e){mode.value=scope;error(e)}
-  finally{mode.disabled=busy}
+  changingMode=mode.disabled=true
+  if(next==='pickWindow'||next==='pickScreen'){
+    $('#notice').textContent='Reading visible text…'
+    sizePanel()
+  }
+  try{
+    const result=await call('mode',next)
+    if(next==='pickWindow'||next==='pickScreen'){
+      if(typeof result!=='string'||!result.trim())throw Error('No readable text. Choose another source.')
+      transcript=result
+      const label=next==='pickWindow'?'Window':'Display'
+      $('#snapshot')?.remove()
+      const option=new Option('✓ '+label,'snapshot')
+      option.dataset.source=label
+      option.id='snapshot'
+      option.disabled=true
+      mode.add(option,3)
+      scope=mode.value='snapshot'
+    }else{
+      $('#snapshot')?.remove()
+      scope=next
+      transcript=''
+      if(next==='selection'&&!quote){
+        const selected=await call('selection')
+        if(typeof selected==='string'&&selected){ quote=selected;render() }
+      }
+    }
+    $('#notice').textContent=next==='selection'&&!quote
+      ? 'Select text in the source app, then press '+chord(bindings.toggle)+' or use Services → Ask Margin.'
+      : ''
+    occupancy()
+    sizePanel()
+  }catch(e){mode.value=scope;error(e)}
+  finally{changingMode=false;mode.disabled=busy}
 }
 $('#bubble').onclick=()=>{bubble=!bubble;call('bubble',bubble?'on':'off');bubbleLabel();render()}
 $('#hide').onclick=()=>historyOpen?openHistory():call(busy?'minimize':'hide')
+function clearSnapshot(){
+  if(scope!=='snapshot')return
+  $('#snapshot')?.remove()
+  scope=mode.value='selection'
+}
 function reset(selection=''){
   if(busy)return
   focusedNote=current=parentNote=null
   historyOpen=false
+  clearSnapshot()
   input.value=transcript=''
   quote=selection
   $('#notice').textContent=''
@@ -242,14 +280,13 @@ function composer(){
   $('#quote').hidden=!quote
   $('#quote').textContent=quote
   input.placeholder=parentNote?'Ask about this note…':current?'Follow up…':source.paste==='yes'&&!quote?'Paste passage or ask…':'Ask Margin…'
-  mode.hidden=!!current
   $('#hint').textContent=busy?'Thinking…':parentNote?'New branch':current?'Follow-up':quote?'':source.app
-  mode.disabled=busy
+  mode.disabled=busy||changingMode
   mode.hidden=!!current||busy
   $('#reference').hidden=busy||(!quote&&!parentNote)
   $('#quote').hidden=busy||!quote
   if(busy)input.placeholder='Ask a follow-up…'
-  $('#enable').hidden=source.access!=='no'||!bubble||busy||!!current
+  $('#enable').hidden=source.access!=='no'||!!quote||busy||!!current
   occupancy()
   input.focus()
 }
@@ -451,7 +488,7 @@ function save(){
 form.onsubmit=e=>{
   e.preventDefault()
   const question=input.value.trim()
-  if(!question||!initialized||(!busy&&mode.disabled))return
+  if(!question||!initialized||changingMode||(!busy&&mode.disabled))return
   queue.push({question,choice:model.value})
   input.value=''
   if(!busy)respond()
@@ -468,13 +505,17 @@ async function respond(){
   $('#notice').textContent=''
   render()
   try{
-    if(!current)transcript=scope==='selection'?'':await call('read',scope)
+    if(!current&&scope!=='snapshot')transcript=scope==='selection'?'':await call('read',scope)
     const prior=chain.join('\n').slice(-2600)
     const budget=Math.max(600,7800-question.length-quote.length-prior.length)
     const start=Math.max(0,transcript.indexOf(quote.slice(0,40))-Math.floor(budget/3))
     const prompt='Screen reference:\n'+transcript.slice(start,start+budget)+'\nPrevious notes:\n'+prior+'\nQuoted passage:\n'+quote+'\nFinal question: '+question
     const answer=await call('ask',prompt,choice)
-    if(!current){current={id:crypto.randomUUID(),app:source.app,items:[]};notes.unshift(current)}
+    if(!current){
+      const app=scope==='snapshot'&&!quote?$('#snapshot').dataset.source:source.app
+      current={id:crypto.randomUUID(),app,items:[]}
+      notes.unshift(current)
+    }
     if(parent&&!parentNote)(parent.replies??=[]).push({question,answer})
     else current.items.push({id:current.items.length+1,parent:parent?.id,quote,question,answer})
     parentNote=null
@@ -548,6 +589,7 @@ main.addEventListener('keydown',e=>{
 })
 async function openHistory(){
   if(busy)return
+  if(changingMode)return
   if(!historyOpen){
     try{await writes;notes=JSON.parse(await call('load'))}catch(e){error(e);return}
     if(busy)return
@@ -584,10 +626,11 @@ function updateBranchNav(){
   }
 }
 function selectResult(note,item){
-  if(busy)return
+  if(busy||changingMode)return
   if(popup.open)popup.close()
   current=note
   historyOpen=false
+  clearSnapshot()
   transcript=quote=input.value=''
   parentNote=null
   focusedNote=item
@@ -659,7 +702,8 @@ function applyPreferences(p){
   bindings=p.bindings
   showHint=p.hint
   source.access=p.access?'yes':'no'
-  $('#enable').hidden=p.access||!bubble||busy||!!current||historyOpen
+  $('#enable').hidden=p.access||!!quote||busy||!!current||historyOpen
+  $('#accessPane').textContent=p.accessPane||'Accessibility'
   $('#appPath').textContent=p.path
   $('#axStatus').textContent=p.access?'Allowed':'Enable…'
   $('#screenStatus').textContent=p.screen?'Allowed':'Check'
@@ -700,7 +744,7 @@ $('#reveal').onclick=()=>call('reveal')
 $('#screenSettings').onclick=()=>call('recording')
 $('#axStatus').onclick=async()=>{
   await call('access')
-  $('#prefError').textContent='In Accessibility, add the app shown below. Reopen Margin if prompted.'
+  $('#prefError').textContent='In '+$('#accessPane').textContent+', add the app shown below. Quit and reopen Margin.'
 }
 $('#screenStatus').onclick=async()=>{
   try{await call('checkCapture');$('#screenStatus').textContent='Allowed';$('#prefError').textContent=''}
