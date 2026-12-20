@@ -148,7 +148,22 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
     var answerTask: Task<Void, Never>?
     var answerID = ""
     var working = false
-    var glass: NSVisualEffectView?
+    var glass: NSGlassEffectView?
+    func updateGlassAppearance() {
+        guard let glass else { return }
+        let active = panel.isKeyWindow
+        glass.style = active ? .regular : .clear
+        glass.tintColor = NSColor(name: nil) { appearance in
+            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            if dark {
+                return active ? NSColor(white: 1.0, alpha: 0.03) : NSColor(white: 0.12, alpha: 0.36)
+            }
+            return active ? NSColor(white: 1.0, alpha: 0.04) : NSColor(white: 0.92, alpha: 0.48)
+        }
+        let dark = panel.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        glass.layer?.borderWidth = 0.5
+        glass.layer?.borderColor = (dark ? NSColor(white: 1.0, alpha: 0.12) : NSColor(white: 0.0, alpha: 0.06)).cgColor
+    }
     func evalJS(_ script: String) {
         if Thread.isMainThread { view?.evaluateJavaScript(script) }
         else { DispatchQueue.main.async { [weak self] in self?.view?.evaluateJavaScript(script) } }
@@ -447,9 +462,11 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         panel.title = "Margin Anywhere"
         panel.backgroundColor = .clear
         panel.isOpaque = false
-        panel.hasShadow = true
+        panel.hasShadow = false
         panel.level = .floating
         view.wantsLayer = true
+        view.layer?.backgroundColor = NSColor.clear.cgColor
+        view.layer?.isOpaque = false
         view.layer?.cornerRadius = 22
         view.layer?.masksToBounds = true
         view.layer?.cornerCurve = .continuous
@@ -457,23 +474,29 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
             self?.panel.manual = true
             self?.panel.resized = true
         }
+        NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: panel, queue: .main) { [weak self] _ in
+            self?.updateGlassAppearance()
+        }
+        NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
+            self?.updateGlassAppearance()
+        }
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.minSize = NSSize(width: 190, height: 145)
-        let material = NSVisualEffectView(frame: .zero)
-        material.material = .underWindowBackground
-        material.blendingMode = .behindWindow
-        material.state = .active
+        let material = NSGlassEffectView(frame: .zero)
+        material.style = .regular
+        material.cornerRadius = 22
         material.wantsLayer = true
         material.layer?.cornerRadius = 22
+        material.layer?.cornerCurve = .continuous
         material.layer?.masksToBounds = true
         view.setValue(false, forKey: "drawsBackground")
-        view.frame = material.bounds
-        view.autoresizingMask = [.width, .height]
-        material.addSubview(view)
+        view.underPageBackgroundColor = .clear
+        material.contentView = view
         glass = material
         panel.contentView = material
+        updateGlassAppearance()
         let url = Bundle.main.url(forResource: "index", withExtension: "html")!
         view.loadFileURL(url, allowingReadAccessTo: url)
 

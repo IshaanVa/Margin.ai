@@ -5,9 +5,10 @@
 <title>Margin Anywhere</title>
 <style>
 *{box-sizing:border-box}
-:root{color-scheme:light dark;--wine:#83243f;--bg:#faf9f8;--ink:#252225;--sub:#747075;--line:#16122016;--card:white;--e-out:cubic-bezier(.25,.1,.25,1);--d-fast:.16s;font:14px -apple-system,sans-serif}
-@media(prefers-color-scheme:dark){:root{--wine:#f29fb6;--bg:#242326;--ink:#f6f4f5;--sub:#b1aeb3;--card:#303034;--line:#ffffff1a}}
-body{margin:0;display:flex;flex-direction:column;height:100vh;color:var(--ink);background:color-mix(in srgb,var(--bg) 75%,transparent);overflow:hidden;border:1px solid var(--line);border-radius:22px}
+:root{color-scheme:light dark;--wine:#83243f;--bg:#faf9f8;--ink:#252225;--sub:#747075;--line:#16122016;--card:#ffffffa8;--surface:#ffffffeb;--e-out:cubic-bezier(.25,.1,.25,1);--d-fast:.16s;font:14px -apple-system,sans-serif}
+@media(prefers-color-scheme:dark){:root{--wine:#f29fb6;--bg:#242326;--ink:#f6f4f5;--sub:#b1aeb3;--card:#303034ad;--surface:#2a2a2eeb;--line:#ffffff1a}}
+html,body{background:transparent}
+body{margin:0;display:flex;flex-direction:column;height:100vh;color:var(--ink);overflow:hidden;border-radius:22px}
 button,textarea,select{border:none;font:inherit;background:none;color:inherit}
 button,select{cursor:pointer;border-radius:9px;font-size:13px;font-weight:500;padding:7px 9px}
 button:hover,select:hover{background:var(--line)}
@@ -17,7 +18,7 @@ header{padding:10px 12px 8px 18px;color:var(--sub);user-select:none}
 b{font:italic 22px Georgia;letter-spacing:-1px;color:var(--wine)}
 .push{margin-left:auto}
 #hide,#fresh{font-size:20px;line-height:18px}
-nav{position:absolute;right:12px;top:49px;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:5px;box-shadow:0 8px 26px #2010221a}
+nav{position:absolute;right:12px;top:49px;z-index:5;background:var(--surface);backdrop-filter:blur(18px);border:1px solid var(--line);border-radius:14px;padding:5px;box-shadow:0 8px 26px #2010221a}
 nav button{display:block;text-align:left;width:100%;padding:6px 10px}
 main{flex:1;min-height:0;overflow:auto;padding:0 15px;overscroll-behavior:none;position:relative}
 main.canvas{overflow:hidden;padding:0;cursor:grab;background:radial-gradient(color-mix(in srgb,var(--sub) 32%,transparent) .8px,transparent 1px) 0 0/18px 18px;border-block:1px solid var(--line);touch-action:none}
@@ -108,7 +109,7 @@ aside{max-width:calc(100vw - 20px)}
 #branchNav{padding-right:10px}
 #back,#forward{font-size:17px;padding:4px 9px}
 #forward:not(:disabled){font-size:14px;color:var(--wine)}
-#choices,dialog{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:6px;border-radius:15px;box-shadow:0 9px 27px #22121c26}
+#choices,dialog{border:1px solid var(--line);background:var(--surface);backdrop-filter:blur(18px);color:var(--ink);padding:6px;border-radius:15px;box-shadow:0 9px 27px #22121c26}
 #choices{position:absolute;right:10px;top:73px;max-height:calc(100vh - 90px);max-width:calc(100vw - 20px);overflow:auto;z-index:7}
 #choices button,#results button{display:block;width:100%;text-align:left;overflow-wrap:anywhere;padding:9px}
 dialog{width:min(420px,calc(100vw - 20px));max-height:calc(100vh - 20px);overflow:hidden}
@@ -127,7 +128,7 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 #prefs small{display:block;overflow-wrap:anywhere;line-height:1.4;margin:6px 0}
 #prefs .row+.row{margin-top:4px}
 #prefs #prefError{color:var(--wine);white-space:normal}
-#prefs .sticky{position:sticky;top:-12px;padding:8px 0;background:var(--card)}
+#prefs .sticky{position:sticky;top:-12px;padding:8px 0;background:var(--surface)}
 #keys button{min-width:57px}
 #onboarding{width:min(370px,calc(100vw - 18px));overflow:auto;padding:18px;max-height:calc(100vh - 16px)}
 #onboarding h2{margin:8px 0} #onboarding p{font-size:13px;line-height:1.5;color:var(--sub)}
