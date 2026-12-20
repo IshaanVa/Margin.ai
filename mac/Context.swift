@@ -1,6 +1,7 @@
 import Cocoa
 import ScreenCaptureKit
 import Vision
+import FoundationModels
 
 private func axAttribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
     var value: CFTypeRef?
@@ -157,6 +158,56 @@ enum LocalModels {
         }
         return text
     }
+
+    // onUpdate receives the complete answer so far. Cancel the calling Task to stop.
+    static func stream(_ prompt: String, model: String, onUpdate: (String) -> Void) async throws -> String {
+        guard await installed().contains(model) else { throw failure("Start Ollama or choose Apple Intelligence.") }
+        try Task.checkCancellation()
+        var request = URLRequest(url: base.appending(path: "chat"), timeoutInterval: 180)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: ["model":model,"stream":true,"messages":[
+            ["role":"system","content":studyInstructions],["role":"user","content":prompt]]])
+        let (bytes, response) = try await URLSession.shared.bytes(for: request)
+        guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
+            throw failure("Ollama could not answer. Try another model.")
+        }
+        var text = ""
+        var done = false
+        for try await line in bytes.lines {
+            try Task.checkCancellation()
+            if line.isEmpty { continue }
+            guard let data = line.data(using:.utf8),
+                  let result = try JSONSerialization.jsonObject(with:data) as? [String:Any] else {
+                throw failure("Invalid response from Ollama.")
+            }
+            if let error = result["error"] as? String { throw failure(error) }
+            if let message = result["message"] as? [String:Any], let chunk = message["content"] as? String, !chunk.isEmpty {
+                text += chunk
+                onUpdate(text)
+            }
+            if result["done"] as? Bool == true { done = true; break }
+        }
+        try Task.checkCancellation()
+        guard done, !text.isEmpty else { throw failure("No complete answer from Ollama. Try another model.") }
+        return text
+    }
+}
+
+// Foundation Models emits snapshots, matching LocalModels.stream's callback contract.
+func streamAnswer(_ prompt: String, onUpdate: (String) -> Void) async throws -> String {
+    guard SystemLanguageModel.default.isAvailable else {
+        throw failure("Enable Apple Intelligence in System Settings and wait for the model to download.")
+    }
+    let session = LanguageModelSession(instructions: studyInstructions)
+    var text = ""
+    for try await snapshot in session.streamResponse(to: prompt) {
+        try Task.checkCancellation()
+        text = snapshot.content
+        onUpdate(text)
+    }
+    try Task.checkCancellation()
+    return text
 }
 
 func failure(_ message: String) -> NSError {

@@ -3,6 +3,7 @@ import Carbon
 import ScreenCaptureKit
 import WebKit
 import FoundationModels
+import ServiceManagement
 
 // All frames here use AppKit points, including displays left of the main display.
 func placement(_ screen: CGRect, _ window: CGRect?, canvas: Bool) -> CGRect {
@@ -143,6 +144,18 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
     let panel = Panel(contentRect: .zero, styleMask: [.borderless,.nonactivatingPanel,.resizable],
                       backing: .buffered, defer: false)
     static var children: [Companion] = []
+    var animationID = 0
+    var answerTask: Task<Void, Never>?
+    var answerID = ""
+    var working = false
+    var glass: NSVisualEffectView?
+    func setBusy(_ busy: Bool) {
+        working = busy
+        guard let root = NSApp.delegate as? Companion else { return }
+        let anyBusy = ([root] + Self.children).contains { $0.working }
+        root.item.button?.image = NSImage(systemSymbolName: anyBusy ? "ellipsis.circle" : "square.and.pencil", accessibilityDescription: anyBusy ? "Margin Anywhere, busy" : "Margin Anywhere")
+        root.item.button?.image?.isTemplate = true
+    }
     var occupied = false
     var importing = false
     var anchor = NSEvent.mouseLocation
@@ -311,6 +324,15 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let menu = NSMenu()
+        let appMenu = NSMenu(title: "Margin Anywhere")
+        menu.addItem(withTitle: "Margin Anywhere", action: nil, keyEquivalent: "").submenu = appMenu
+        appMenu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Quit Margin Anywhere", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let fileMenu = NSMenu(title: "File")
+        menu.addItem(withTitle: "File", action: nil, keyEquivalent: "").submenu = fileMenu
+        fileMenu.addItem(withTitle: "New Note", action: #selector(newNote), keyEquivalent: "n").target = self
+        fileMenu.addItem(withTitle: "Close Window", action: #selector(closeWindow), keyEquivalent: "w").target = self
         let edit = NSMenu(title: "Edit")
         menu.addItem(withTitle: "Edit", action: nil, keyEquivalent: "").submenu = edit
         for (name, key) in [("Undo","z"), ("Redo","Z"), ("Cut","x"), ("Copy","c"), ("Paste","v"), ("Select All","a")] {
@@ -318,9 +340,16 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
             edit.addItem(withTitle: name, action: Selector(action + ":"), keyEquivalent: key)
         }
         NSApp.mainMenu = menu
-        item.button?.title = "𝑀"
-        item.button?.target = self
-        item.button?.action = #selector(showPanel)
+        let status = NSMenu()
+        status.addItem(withTitle: "New Note", action: #selector(newNote), keyEquivalent: "").target = self
+        status.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: "").target = self
+        let login = status.addItem(withTitle: "Launch at Login", action: #selector(toggleLogin(_:)), keyEquivalent: "")
+        login.target = self
+        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        status.addItem(.separator())
+        status.addItem(withTitle: "Quit Margin Anywhere", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        item.menu = status
+        setBusy(false)
         NSApp.servicesProvider = self
         setupPanel()
         installBubble()
@@ -335,6 +364,36 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
     }
 
 
+
+    @objc func newNote() { openComment("") }
+
+    @objc func openSettings() {
+        let target = ([self] + Self.children).first { $0.panel.isKeyWindow } ?? self
+        if !target.panel.isVisible { target.present("") }
+        target.panel.makeKeyAndOrderFront(nil)
+        if target.ready { target.view.evaluateJavaScript("preferences()") }
+        else {
+            // The page invokes this once its navigation completes.
+            target.openSettingsWhenReady = true
+        }
+    }
+    var openSettingsWhenReady = false
+
+    @objc func closeWindow() {
+        guard let target = ([self] + Self.children).first(where: { $0.panel.isKeyWindow }) else { return }
+        target.view.evaluateJavaScript("document.getElementById('hide').click()")
+    }
+
+    @objc func toggleLogin(_ sender: NSMenuItem) {
+        do {
+            if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
+            else { try SMAppService.mainApp.register() }
+            sender.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        } catch {
+            let alert = NSAlert(error: error)
+            alert.runModal()
+        }
+    }
 
     enum Origin { case shortcut, bubble, service }
 
@@ -354,6 +413,7 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         return ["bindings":try JSONSerialization.jsonObject(with:JSONEncoder().encode(commands.bindings)),
                 "hint":commands.hint, "warning":commands.warning, "path":Bundle.main.bundlePath,
                 "access":AXIsProcessTrusted(), "screen":CGPreflightScreenCaptureAccess(),
+                "appleModel":SystemLanguageModel.default.isAvailable,
                 "accessPane":ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
                     ? "Device Control and Data Access" : "Accessibility"]
     }
@@ -390,7 +450,19 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         panel.hidesOnDeactivate = false
         panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         panel.minSize = NSSize(width: 190, height: 145)
-        panel.contentView = view
+        let material = NSVisualEffectView(frame: .zero)
+        material.material = .underWindowBackground
+        material.blendingMode = .behindWindow
+        material.state = .active
+        material.wantsLayer = true
+        material.layer?.cornerRadius = 22
+        material.layer?.masksToBounds = true
+        view.setValue(false, forKey: "drawsBackground")
+        view.frame = material.bounds
+        view.autoresizingMask = [.width, .height]
+        material.addSubview(view)
+        glass = material
+        panel.contentView = material
         let url = Bundle.main.url(forResource: "index", withExtension: "html")!
         view.loadFileURL(url, allowingReadAccessTo: url)
 
@@ -399,6 +471,7 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         ready = true
         deliver()
+        if openSettingsWhenReady { openSettingsWhenReady = false; view.evaluateJavaScript("preferences()") }
     }
 
     func deliver() {
@@ -424,7 +497,7 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         if collapsed { restore(); return }
         if let key = NSApp.keyWindow as? Panel {
             if key.settingsFrame != nil {
-                (key.contentView as? WKWebView)?.evaluateJavaScript("document.getElementById('prefs').close()")
+                ([self] + Self.children).first(where: { $0.panel === key })?.view.evaluateJavaScript("document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close())")
             } else if let child = Self.children.first(where: { $0.panel === key }) {
                 child.view.evaluateJavaScript("document.getElementById('hide').click()")
             } else { dismissPanel() }
@@ -486,8 +559,28 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         }
         height = context["quote"]?.isEmpty == false ? 312 : 204
         resize(false)
+        animationID += 1
+        let motion = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        panel.alphaValue = motion ? 0 : 1
         panel.orderFrontRegardless()
         panel.makeKeyAndOrderFront(nil)
+        if motion, let layer = glass?.layer {
+            let point = CGPoint(x: min(1,max(0,(anchor.x-panel.frame.minX)/max(1,panel.frame.width))),
+                                y: min(1,max(0,(anchor.y-panel.frame.minY)/max(1,panel.frame.height))))
+            let old = layer.anchorPoint
+            layer.position = CGPoint(x:layer.position.x+(point.x-old.x)*layer.bounds.width,
+                                     y:layer.position.y+(point.y-old.y)*layer.bounds.height)
+            layer.anchorPoint = point
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.16
+                panel.animator().alphaValue = 1
+            }
+            let spring = CASpringAnimation(keyPath: "transform.scale")
+            spring.fromValue = 0.96; spring.toValue = 1
+            spring.damping = 20; spring.stiffness = 300; spring.mass = 1
+            spring.duration = spring.settlingDuration
+            layer.add(spring, forKey: "panelAppearance")
+        }
         panel.makeFirstResponder(view)
         deliver()
     }
@@ -532,12 +625,21 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
     }
 
     func dismissPanel() {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { panel.orderOut(nil); return }
+        animationID += 1
+        let generation = animationID
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { panel.orderOut(nil); panel.alphaValue = 1; return }
         let closing = panel
+        if let layer = glass?.layer {
+            let spring = CASpringAnimation(keyPath: "transform.scale")
+            spring.fromValue = 1; spring.toValue = 0.97
+            spring.damping = 24; spring.stiffness = 400; spring.duration = 0.15
+            layer.add(spring, forKey: "panelDismissal")
+        }
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.11
             closing.animator().alphaValue = 0
-        } completionHandler: {
+        } completionHandler: { [weak self] in
+            guard self?.animationID == generation else { return }
             closing.orderOut(nil)
             closing.alphaValue = 1
         }
@@ -639,14 +741,23 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
             case "models":
                 Task { @MainActor in reply(await LocalModels.installed(),nil) }
                 return
+            case "working": setBusy(text == "yes")
+            case "stop":
+                if text == answerID { answerTask?.cancel() }
             case "ask":
-                let model = data["model"] ?? ""
-                Task { @MainActor in
+                let model = data["model"] ?? "", id = data["id"] ?? ""
+                answerTask?.cancel()
+                answerID = id
+                answerTask = Task { @MainActor [self] in
                     do {
-                        if model.isEmpty { reply(try await answer(text),nil) }
-                        else { reply(try await LocalModels.ask(text,model:model),nil) }
-                    }
-                    catch { reply(nil, error.localizedDescription) }
+                        let update: (String) -> Void = { [weak self] value in
+                            guard let self, self.answerID == id, !Task.isCancelled else { return }
+                            self.view.callAsyncJavaScript("streamUpdate(id, text)", arguments:["id":id,"text":value], in:nil, in:.page)
+                        }
+                        let result = try await (model.isEmpty ? streamAnswer(text, onUpdate:update) : LocalModels.stream(text, model:model, onUpdate:update))
+                        reply(result,nil)
+                    } catch { reply(nil,error.localizedDescription) }
+                    if self.answerID == id { self.answerTask = nil; self.answerID = "" }
                 }
                 return
             case "load":

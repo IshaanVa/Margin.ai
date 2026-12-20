@@ -7,7 +7,7 @@
 *{box-sizing:border-box}
 :root{color-scheme:light dark;--wine:#83243f;--bg:#faf9f8;--ink:#252225;--sub:#747075;--line:#16122016;--card:white;--e-out:cubic-bezier(.25,.1,.25,1);--d-fast:.16s;font:14px -apple-system,sans-serif}
 @media(prefers-color-scheme:dark){:root{--wine:#f29fb6;--bg:#242326;--ink:#f6f4f5;--sub:#b1aeb3;--card:#303034;--line:#ffffff1a}}
-body{margin:0;display:flex;flex-direction:column;height:100vh;color:var(--ink);background:var(--bg);overflow:hidden;border:1px solid var(--line);border-radius:22px}
+body{margin:0;display:flex;flex-direction:column;height:100vh;color:var(--ink);background:color-mix(in srgb,var(--bg) 75%,transparent);overflow:hidden;border:1px solid var(--line);border-radius:22px}
 button,textarea,select{border:none;font:inherit;background:none;color:inherit}
 button,select{cursor:pointer;border-radius:9px;font-size:13px;font-weight:500;padding:7px 9px}
 button:hover,select:hover{background:var(--line)}
@@ -62,6 +62,8 @@ nav{max-height:calc(100vh - 55px);overflow:auto}
 #pending{margin:4px 16px;overflow:hidden;flex:none}
 #pending strong{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pending small{display:block;color:var(--wine);margin-top:6px}
+#pending p{max-height:150px;overflow:auto;margin:6px 0;white-space:pre-wrap}
+#pending button{color:var(--wine);padding:4px 0}
 #pending small:before{content:"";display:inline-block;width:6px;height:6px;background:currentColor;border-radius:50%;margin:0 6px 1px 0}
 @media(prefers-reduced-motion:no-preference){
  #pending small:before{animation:think 1.25s var(--e-out) infinite alternate}
@@ -127,6 +129,10 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 #prefs #prefError{color:var(--wine);white-space:normal}
 #prefs .sticky{position:sticky;top:-12px;padding:8px 0;background:var(--card)}
 #keys button{min-width:57px}
+#onboarding{width:min(370px,calc(100vw - 18px));overflow:auto;padding:18px;max-height:calc(100vh - 16px)}
+#onboarding h2{margin:8px 0} #onboarding p{font-size:13px;line-height:1.5;color:var(--sub)}
+#onboarding .row{justify-content:space-between;gap:8px} #onboarding button{padding:7px 10px;background:var(--bg);color:var(--wine)}
+#onboarding .progress{font-size:11px;color:var(--sub)} #onboarding [hidden]{display:none!important}
 #attach{font-size:12px;padding:3px 10px;color:var(--wine)}
 </style>
 <header><button id="historyBtn" title="History" aria-label="History"><b>Margin</b></button>
@@ -148,7 +154,13 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <div class="row"><button id="reveal">Show in Finder</button><button id="screenSettings">Screen settings…</button></div></section>
 <section><div class="row"><h2>Shortcuts</h2><button id="resetKeys">Reset</button></div>
 <small>Click a shortcut and press a modifier with a letter or number. Only the first shortcut works outside Margin.</small>
-<div id="keys"></div></section></dialog>
+<div id="keys"></div></section><section><button id="openOnboarding">Open setup guide</button></section></dialog>
+<dialog id="onboarding" aria-label="Welcome to Margin">
+<div class="row"><small class="progress" id="onboardProgress"></small><button id="onboardSkip">Skip setup</button></div>
+<h2 id="onboardTitle"></h2><p id="onboardText"></p><p id="onboardStatus" role="status"></p>
+<div class="row"><button id="onboardAction" hidden></button></div>
+<div class="row"><button id="onboardBack">Back</button><button id="onboardNext">Continue</button></div>
+</dialog>
 <nav hidden><button id="config">Permissions &amp; shortcuts…</button><button id="paste">Attach copied text</button><button id="bubble">Selection bubble</button><button id="remove">Delete note</button><button id="quit">Quit Margin</button></nav>
 <button id="enable" hidden>Set up automatic import…</button>
 <main></main><button id="pick" hidden title="Branch from highlight" aria-label="Branch from highlight"></button>
@@ -163,7 +175,7 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 </form>
 <script>
 const $ = s => document.querySelector(s)
-const call = (action,text='',model='') => window.webkit.messageHandlers.margin.postMessage({action,text,model})
+const call = (action,text='',model='',id='') => window.webkit.messageHandlers.margin.postMessage({action,text,model,id})
 const queue=[], model=$('#model'), pending=$('#pending')
 function occupancy(){call('occupied',current||busy||input.value||quote||scope==='snapshot'?'yes':'no')}
 async function models(){
@@ -176,6 +188,13 @@ async function models(){
 }
 const main=$('main'), input=$('textarea'), form=$('form'), menu=$('nav')
 let notes=[], current, parentNote, source={}, quote='', busy=false, historyOpen=false, initialized=false
+let streamID='', streamText='', streamStage='', streamStopped=false
+function streamUpdate(id,text){if(id!==streamID||streamStopped)return;const first=!streamText;streamText=text;drawPending();if(first)sizePanel()}
+function drawPending(){
+  if(!busy||!queue.length)return
+  const stop=el('button','Stop');stop.type='button';stop.onclick=()=>{streamStopped=true;streamStage='Stopping…';drawPending();call('stop',streamID)}
+  pending.replaceChildren(el('strong',queue[0].question),el('small',streamStopped?'Stopping…':streamText?'Answering…':streamStage),...(streamText?[el('p',streamText)]:[]),stop)
+}
 input.oninput=occupancy
 const pick=$('#pick')
 let lastX=0,lastY=0,vx=1,vy=0
@@ -196,7 +215,7 @@ function el(tag,text,cls){
   return node
 }
 function sizePanel(){
-  const extra=($('#homeSearch').hidden?0:42)+($('#notice').textContent?65:0)+($('#enable').hidden?0:29)+(busy?56:0)
+  const extra=($('#homeSearch').hidden?0:42)+($('#notice').textContent?65:0)+($('#enable').hidden?0:29)+(busy?(streamText?170:56):0)
   return call('canvas',wide?'yes':historyOpen||current?'452':String(Math.max(192,form.offsetHeight+66)+extra))
 }
 function error(e){$('#notice').textContent=e.message||String(e);sizePanel()}
@@ -216,6 +235,7 @@ async function summon(context){
   bubble=context.bubbles!=='no'
   bubbleLabel()
   applyPreferences(await call('preferences'))
+  if(!localStorage.getItem('marginOnboardingDone')&&!onboarding.open)openOnboarding()
   if(!input.value && (context.quote || !current))reset(context.quote)
   else render()
   if(context.paste==='yes'&&!quote)error(source.access==='no'
@@ -443,7 +463,7 @@ $('#minus').onclick=()=>zoom(1/1.2)
 function render(){
   menu.hidden=pick.hidden=true
   pending.hidden=!busy
-  if(busy)pending.replaceChildren(el('strong',queue[0].question,'new'),el('small','Thinking…'+(queue.length>1?' · '+(queue.length-1)+' queued':'')))
+  if(busy)drawPending()
   main.replaceChildren()
   wide=!historyOpen&&!focusedNote&&!!(parentNote||current?.items.length>1)
   displayHint()
@@ -495,7 +515,7 @@ form.onsubmit=e=>{
   queue.push({question,choice:model.value})
   input.value=''
   if(!busy)respond()
-  else pending.querySelector('small').textContent='Thinking… · '+(queue.length-1)+' queued'
+  else drawPending()
 }
 async function respond(){
   const {question,choice}=queue[0]
@@ -504,16 +524,21 @@ async function respond(){
   for(let n=parent;n;n=current.items.find(x=>x.id===n.parent)){
     chain.unshift([n.quote,n.question,n.answer,...(n.replies||[]).flatMap(t=>[t.question,t.answer])].join('\n'))
   }
-  busy=true
+  busy=true;call('working','yes')
+  streamID=crypto.randomUUID();streamText='';streamStopped=false
+  streamStage=!current&&scope!=='snapshot'&&scope!=='selection'?'Reading window…':'Thinking…'
   $('#notice').textContent=''
   render()
   try{
     if(!current&&scope!=='snapshot')transcript=scope==='selection'?'':await call('read',scope)
+    if(streamStopped)throw new Error('Stopped')
+    streamStage='Thinking…';drawPending()
     const prior=chain.join('\n').slice(-2600)
     const budget=Math.max(600,7800-question.length-quote.length-prior.length)
     const start=Math.max(0,transcript.indexOf(quote.slice(0,40))-Math.floor(budget/3))
     const prompt='Screen reference:\n'+transcript.slice(start,start+budget)+'\nPrevious notes:\n'+prior+'\nQuoted passage:\n'+quote+'\nFinal question: '+question
-    const answer=await call('ask',prompt,choice)
+    const answer=await call('ask',prompt,choice,streamID)
+    if(streamStopped)throw new Error('Stopped')
     if(!current){
       const app=scope==='snapshot'&&!quote?$('#snapshot').dataset.source:source.app
       current={id:crypto.randomUUID(),app,items:[]}
@@ -528,9 +553,9 @@ async function respond(){
   }catch(e){
     input.value=[...queue.map(q=>q.question),input.value].filter(Boolean).join('\n')
     queue.length=0
-    error(e)
+    if(!streamStopped)error(e)
   }
-  busy=false
+  busy=false;streamID='';call('working','no')
   if(queue.length)return respond()
   call('settled')
   render()
@@ -739,10 +764,52 @@ async function preferences(){
   if(!prefs.open){await call('settings','open');prefs.showModal()}
   applyPreferences(await call('preferences'))
 }
+
+const onboarding=$('#onboarding')
+let onboardStep=0, onboardTimer, onboardChecking=false, onboardOpening=false, onboardPrefs=null, onboardModels=[]
+const onboardSteps=[
+  ['Your shortcut',()=>`Press ${chord(bindings.toggle)} to show or hide Margin from anywhere. You can change it in Settings.`],
+  ['Enable accessibility',()=>`Allow ${onboardPrefs?.accessPane||'Accessibility'} to bring selected text into Margin.`],
+  ['Screen recording',()=> 'Optional: allow screen recording to use window or screen text as context. Selection-only mode works without it.'],
+  ['Choose a model',()=> 'Margin can use Apple Intelligence or an installed local Ollama model. Enable Apple Intelligence in System Settings if needed.'],
+  ['Try it',()=>`Select text in another app, then press ${chord(bindings.toggle)}. Ask a question to start a note.`]
+]
+function drawOnboarding(){
+  const [title,description]=onboardSteps[onboardStep]
+  $('#onboardProgress').textContent=`${onboardStep+1} / ${onboardSteps.length}`
+  $('#onboardTitle').textContent=title; $('#onboardText').textContent=description()
+  $('#onboardStatus').textContent=onboardStep===1?(onboardPrefs?.access?'Allowed':'Not yet allowed'):onboardStep===2?(onboardPrefs?.screen?'Allowed':'Optional · not yet allowed'):onboardStep===3?((onboardPrefs?.appleModel?'Apple Intelligence available. ':'Apple Intelligence unavailable. ')+(onboardModels.length?'Local models: '+onboardModels.join(', '):'No local Ollama models detected.')) : ''
+  const action=$('#onboardAction'); action.hidden=![1,2].includes(onboardStep)
+  action.textContent=onboardStep===1?'Open accessibility settings':'Open screen settings'
+  $('#onboardBack').hidden=onboardStep===0
+  $('#onboardNext').textContent=onboardStep===4?'Done':'Continue'
+}
+async function refreshOnboarding(){
+  if(onboardChecking||!onboarding.open)return
+  onboardChecking=true
+  try{onboardPrefs=await call('preferences'); if(onboardPrefs?.bindings)bindings=onboardPrefs.bindings; const found=await call('models'); if(Array.isArray(found))onboardModels=found; if(onboarding.open)drawOnboarding()}
+  catch(e){if(onboarding.open)$('#onboardStatus').textContent=e.message||String(e)}
+  finally{onboardChecking=false}
+}
+async function openOnboarding(){
+  menu.hidden=true
+  onboardOpening=true
+  if(prefs.open)prefs.close()
+  await call('settings','open')
+  onboardStep=0; onboarding.showModal(); onboardOpening=false; drawOnboarding(); refreshOnboarding()
+  onboardTimer=setInterval(refreshOnboarding,1000)
+}
+$('#openOnboarding').onclick=openOnboarding
+$('#onboardBack').onclick=()=>{onboardStep--;drawOnboarding()}
+$('#onboardNext').onclick=()=>{if(onboardStep===4){localStorage.setItem('marginOnboardingDone','yes');onboarding.close()}else{onboardStep++;drawOnboarding()}}
+$('#onboardSkip').onclick=()=>{localStorage.setItem('marginOnboardingDone','yes');onboarding.close()}
+$('#onboardAction').onclick=()=>call(onboardStep===1?'access':'recording')
+onboarding.onclose=async()=>{clearInterval(onboardTimer);await call('settings','close');sizePanel();input.focus()}
+
 $('#config').onclick=$('#enable').onclick=preferences
 $('#resetKeys').onclick=()=>changeKeys(null)
 $('#done').onclick=()=>prefs.close()
-prefs.onclose=async()=>{recording='';await call('settings','close');sizePanel();input.focus()}
+prefs.onclose=async()=>{recording='';if(onboarding.open||onboardOpening)return;await call('settings','close');sizePanel();input.focus()}
 $('#reveal').onclick=()=>call('reveal')
 $('#screenSettings').onclick=()=>call('recording')
 $('#axStatus').onclick=async()=>{
@@ -789,7 +856,7 @@ document.onkeydown=e=>{
     if(/^[A-Z0-9]$/.test(key))changeKeys({...bindings,[recording]:{key,flags}})
     return
   }
-  if(popup.open)return
+  if(popup.open||onboarding.open)return
   if(e.key==='Escape'&&!choices.hidden){choices.hidden=true;return}
   const matched=Object.keys(bindings).find(k=>bindings[k].key===key&&bindings[k].flags===flags)
   if(matched&&matched!=='toggle'){
