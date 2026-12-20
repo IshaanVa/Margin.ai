@@ -149,6 +149,17 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
     var answerID = ""
     var working = false
     var glass: NSVisualEffectView?
+    func evalJS(_ script: String) {
+        if Thread.isMainThread { view?.evaluateJavaScript(script) }
+        else { DispatchQueue.main.async { [weak self] in self?.view?.evaluateJavaScript(script) } }
+    }
+    func callJS(_ body: String, arguments: [String: Any] = [:]) {
+        if Thread.isMainThread { view?.callAsyncJavaScript(body, arguments: arguments, in: nil, in: .page) }
+        else {
+            nonisolated(unsafe) let args = arguments
+            DispatchQueue.main.async { [weak self] in self?.view?.callAsyncJavaScript(body, arguments: args, in: nil, in: .page) }
+        }
+    }
     func setBusy(_ busy: Bool) {
         working = busy
         guard let root = NSApp.delegate as? Companion else { return }
@@ -371,7 +382,7 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         let target = ([self] + Self.children).first { $0.panel.isKeyWindow } ?? self
         if !target.panel.isVisible { target.present("") }
         target.panel.makeKeyAndOrderFront(nil)
-        if target.ready { target.view.evaluateJavaScript("preferences()") }
+        if target.ready { target.evalJS("preferences()") }
         else {
             // The page invokes this once its navigation completes.
             target.openSettingsWhenReady = true
@@ -381,7 +392,7 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
 
     @objc func closeWindow() {
         guard let target = ([self] + Self.children).first(where: { $0.panel.isKeyWindow }) else { return }
-        target.view.evaluateJavaScript("document.getElementById('hide').click()")
+        target.evalJS("document.getElementById('hide').click()")
     }
 
     @objc func toggleLogin(_ sender: NSMenuItem) {
@@ -421,7 +432,7 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
     func publishPreferences() {
         guard let root = NSApp.delegate as? Companion, let prefs = try? preferences() else { return }
         for pane in [root]+Self.children where pane.ready {
-            pane.view.callAsyncJavaScript("applyPreferences(prefs)",arguments:["prefs":prefs],in:nil,in:.page)
+            pane.callJS("applyPreferences(prefs)",arguments:["prefs":prefs])
         }
     }
 
@@ -431,7 +442,7 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         view = WKWebView(frame: .zero, configuration: config)
         view.navigationDelegate = self
         panel.shortcut = { [weak self] command in
-            self?.view.callAsyncJavaScript("runCommand(command)",arguments:["command":command],in:nil,in:.page)
+            self?.callJS("runCommand(command)",arguments:["command":command])
         }
         panel.title = "Margin Anywhere"
         panel.backgroundColor = .clear
@@ -471,12 +482,12 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         ready = true
         deliver()
-        if openSettingsWhenReady { openSettingsWhenReady = false; view.evaluateJavaScript("preferences()") }
+        if openSettingsWhenReady { openSettingsWhenReady = false; evalJS("preferences()") }
     }
 
     func deliver() {
         guard ready else { return }
-        view.callAsyncJavaScript("await summon(context)", arguments: ["context": context], in: nil, in: .page)
+        callJS("await summon(context)", arguments: ["context": context])
     }
 
     @objc func showPanel() {
@@ -497,9 +508,9 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         if collapsed { restore(); return }
         if let key = NSApp.keyWindow as? Panel {
             if key.settingsFrame != nil {
-                ([self] + Self.children).first(where: { $0.panel === key })?.view.evaluateJavaScript("document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close())")
+                ([self] + Self.children).first(where: { $0.panel === key })?.evalJS("document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close())")
             } else if let child = Self.children.first(where: { $0.panel === key }) {
-                child.view.evaluateJavaScript("document.getElementById('hide').click()")
+                child.evalJS("document.getElementById('hide').click()")
             } else { dismissPanel() }
             return
         }
@@ -647,12 +658,23 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage,
                                replyHandler reply: @escaping (Any?, String?) -> Void) {
+        var replied = false
+        let respond = { (value: Any?, err: String?) in
+            nonisolated(unsafe) let box = value
+            let deliver = {
+                guard !replied else { return }
+                replied = true
+                reply(box, err)
+            }
+            if Thread.isMainThread { deliver() }
+            else { DispatchQueue.main.async(execute: deliver) }
+        }
         guard message.frameInfo.isMainFrame, view.url?.isFileURL == true,
-              let data = message.body as? [String: String], let action = data["action"] else { reply(nil,"Invalid request"); return }
+              let data = message.body as? [String: String], let action = data["action"] else { respond(nil,"Invalid request"); return }
         let text = data["text"] ?? ""
         do {
             switch action {
-            case "preferences": reply(try preferences(),nil); return
+            case "preferences": respond(try preferences(),nil); return
             case "settings":
                 if text == "open", panel.settingsFrame == nil, let screen = panel.screen {
                     let old = panel.frame
@@ -678,17 +700,17 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                 publishPreferences()
             case "checkCapture":
                 Task { @MainActor in
-                    do { _ = try await captureSources(); reply(true,nil) }
-                    catch { reply(nil,error.localizedDescription) }
+                    do { _ = try await captureSources(); respond(true,nil) }
+                    catch { respond(nil,error.localizedDescription) }
                 }
                 return
             case "paste":
                 let text = NSPasteboard.general.string(forType:.string) ?? ""
-                reply(String(text.trimmingCharacters(in:.whitespacesAndNewlines).prefix(2400)),nil)
+                respond(String(text.trimmingCharacters(in:.whitespacesAndNewlines).prefix(2400)),nil)
                 return
             case "mode":
                 if text == "pickWindow" || text == "pickScreen" {
-                    guard !Sharing.shared.isPicking else { reply(nil,"Finish the open macOS picker first."); return }
+                    guard !Sharing.shared.isPicking else { respond(nil,"Finish the open macOS picker first."); return }
                     (NSApp.delegate as? Companion)?.dismissBubble()
                     importing = true
                     panel.orderOut(nil)
@@ -700,8 +722,8 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                             do {
                                 let image = try result.get()
                                 let text = try await Task.detached(priority:.userInitiated) { try recognize(image) }.value
-                                reply(text,nil)
-                            } catch { reply(nil,error.localizedDescription) }
+                                respond(text,nil)
+                            } catch { respond(nil,error.localizedDescription) }
                         }
                     }
                     return
@@ -712,14 +734,14 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                         if text == "window" && (windowID == nil || sourcePID == nil) { throw ContextError.missing }
                         if text != "selection" { _ = try await captureSources() }
                         UserDefaults.standard.set(text,forKey:"mode")
-                        reply(true,nil)
-                    } catch { reply(nil,error.localizedDescription) }
+                        respond(true,nil)
+                    } catch { respond(nil,error.localizedDescription) }
                 }
                 return
             case "selection":
                 guard let pid = sourcePID, let app = NSRunningApplication(processIdentifier:pid),
-                      app.isActive else { reply("",nil); return }
-                reply(selectedText(app,at:anchor),nil)
+                      app.isActive else { respond("",nil); return }
+                respond(selectedText(app,at:anchor),nil)
                 return
             case "bubble":
                 UserDefaults.standard.set(text == "off", forKey: "disableBubble")
@@ -729,9 +751,9 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                 let target = windowID, pid = sourcePID
                 Task { @MainActor in
                     do {
-                        reply(try await readContext(mode:text,window:target,pid:pid,display:id),nil)
+                        respond(try await readContext(mode:text,window:target,pid:pid,display:id),nil)
                     }
-                    catch { reply(nil,error.localizedDescription) }
+                    catch { respond(nil,error.localizedDescription) }
                 }
                 return
             case "collapse": collapse(text)
@@ -739,7 +761,7 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
             case "resetPin": document = nil; pinPoint = nil
             case "occupied": occupied = text == "yes"
             case "models":
-                Task { @MainActor in reply(await LocalModels.installed(),nil) }
+                Task { @MainActor in respond(await LocalModels.installed(),nil) }
                 return
             case "working": setBusy(text == "yes")
             case "stop":
@@ -750,19 +772,19 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                 answerID = id
                 answerTask = Task { @MainActor [self] in
                     do {
-                        let update: (String) -> Void = { [weak self] value in
+                        let update: @MainActor (String) -> Void = { [weak self] value in
                             guard let self, self.answerID == id, !Task.isCancelled else { return }
-                            self.view.callAsyncJavaScript("streamUpdate(id, text)", arguments:["id":id,"text":value], in:nil, in:.page)
+                            self.callJS("streamUpdate(id, text)", arguments:["id":id,"text":value])
                         }
                         let result = try await (model.isEmpty ? streamAnswer(text, onUpdate:update) : LocalModels.stream(text, model:model, onUpdate:update))
-                        reply(result,nil)
-                    } catch { reply(nil,error.localizedDescription) }
+                        respond(result,nil)
+                    } catch { respond(nil,error.localizedDescription) }
                     if self.answerID == id { self.answerTask = nil; self.answerID = "" }
                 }
                 return
             case "load":
                 let notes = try Library(file:file).load()
-                reply(String(decoding:try JSONSerialization.data(withJSONObject:notes),as:UTF8.self),nil)
+                respond(String(decoding:try JSONSerialization.data(withJSONObject:notes),as:UTF8.self),nil)
                 return
             case "save", "delete":
                 try Library(file:file).update(text,delete:action == "delete")
@@ -772,11 +794,15 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                     if !expanded { resize(true) }
                 } else if expanded || panel.frame.height != height { resize(false) }
 
-            case "trusted": reply(AXIsProcessTrusted(),nil); return
+            case "trusted": respond(AXIsProcessTrusted(),nil); return
             case "minimize": panel.orderOut(nil)
             case "settled" where panel.isVisible || collapsed: break
             case "settled": fallthrough
             case "hide":
+                answerTask?.cancel()
+                answerTask = nil
+                answerID = ""
+                if working { setBusy(false) }
                 dismissPanel()
                 if Self.children.contains(where: { $0 === self }) {
                     view.configuration.userContentController.removeScriptMessageHandler(forName:"margin",contentWorld:.page)
@@ -790,10 +816,10 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                     NSWorkspace.shared.open(url)
                 }
             case "quit": NSApp.terminate(nil)
-            default: reply(nil, "Unknown action"); return
+            default: respond(nil, "Unknown action"); return
             }
-            reply(true, nil)
-        } catch { reply(nil, error.localizedDescription) }
+            respond(true, nil)
+        } catch { respond(nil, error.localizedDescription) }
     }
 }
 

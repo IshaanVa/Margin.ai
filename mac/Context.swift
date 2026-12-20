@@ -160,7 +160,7 @@ enum LocalModels {
     }
 
     // onUpdate receives the complete answer so far. Cancel the calling Task to stop.
-    static func stream(_ prompt: String, model: String, onUpdate: (String) -> Void) async throws -> String {
+    static func stream(_ prompt: String, model: String, onUpdate: @MainActor (String) -> Void) async throws -> String {
         guard await installed().contains(model) else { throw failure("Start Ollama or choose Apple Intelligence.") }
         try Task.checkCancellation()
         var request = URLRequest(url: base.appending(path: "chat"), timeoutInterval: 180)
@@ -184,7 +184,7 @@ enum LocalModels {
             if let error = result["error"] as? String { throw failure(error) }
             if let message = result["message"] as? [String:Any], let chunk = message["content"] as? String, !chunk.isEmpty {
                 text += chunk
-                onUpdate(text)
+                await onUpdate(text)
             }
             if result["done"] as? Bool == true { done = true; break }
         }
@@ -195,7 +195,7 @@ enum LocalModels {
 }
 
 // Foundation Models emits snapshots, matching LocalModels.stream's callback contract.
-func streamAnswer(_ prompt: String, onUpdate: (String) -> Void) async throws -> String {
+func streamAnswer(_ prompt: String, onUpdate: @MainActor (String) -> Void) async throws -> String {
     guard SystemLanguageModel.default.isAvailable else {
         throw failure("Enable Apple Intelligence in System Settings and wait for the model to download.")
     }
@@ -204,7 +204,7 @@ func streamAnswer(_ prompt: String, onUpdate: (String) -> Void) async throws -> 
     for try await snapshot in session.streamResponse(to: prompt) {
         try Task.checkCancellation()
         text = snapshot.content
-        onUpdate(text)
+        await onUpdate(text)
     }
     try Task.checkCancellation()
     return text
