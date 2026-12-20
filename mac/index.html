@@ -134,6 +134,8 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 #prefs .sticky{position:sticky;top:-12px;padding:8px 0;background:var(--surface)}
 #prefs input[type=checkbox]{accent-color:var(--wine);width:15px;height:15px;cursor:pointer}
 #keys button{min-width:57px}
+.dims{display:flex;align-items:center;gap:6px}
+.dims input{width:64px;padding:5px 7px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:13px;text-align:right}
 #onboarding{width:min(370px,calc(100vw - 18px));overflow:auto;padding:18px;max-height:calc(100vh - 16px)}
 #onboarding h2{margin:8px 0} #onboarding p{font-size:13px;line-height:1.5;color:var(--sub)}
 #onboarding .row{justify-content:space-between;gap:8px} #onboarding button{padding:7px 10px;background:var(--bg);color:var(--wine)}
@@ -158,12 +160,20 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <small id="appPath"></small>
 <div class="row"><button id="reveal">Show in Finder</button><button id="screenSettings">Screen settings…</button></div></section>
 <section><label class="row"><span>Show selection bubble</span><input id="showBubble" type="checkbox"></label><small>Pop up the Ask Margin bubble after highlighting text. You can also toggle it in the menu bar or right-click the bubble.</small><label class="row"><span>Bubble includes window context</span><input id="bubbleWindow" type="checkbox"></label><small>Start notes opened from the selection bubble with window context. Otherwise they start with selection only.</small></section>
+<section><div class="row"><h2>Window</h2><small id="winSizeNote" style="margin:0"></small></div>
+<div class="row"><label for="winWidth">Default size</label><div class="dims"><input id="winWidth" type="number" min="220" max="1200" step="10" aria-label="Default width"><span>×</span><input id="winHeight" type="number" min="180" max="1000" step="10" aria-label="Default height"></div></div>
+<small>Width (220–1200) and height (180–1000) for new Margin windows. Default uses 298 pt width and automatic height.</small>
+<div class="row"><button id="useCurrentSize" type="button">Use current window size</button><button id="resetSize" type="button">Reset</button></div></section>
 <section><div class="row"><h2>Shortcuts</h2><button id="resetKeys">Reset</button></div>
 <small>Click a shortcut and press a modifier with a letter or number. Only the first shortcut works outside Margin.</small>
 <div id="keys"></div></section><section><button id="openOnboarding">Open setup guide</button></section></dialog>
 <dialog id="onboarding" aria-label="Welcome to Margin">
 <div class="row"><small class="progress" id="onboardProgress"></small><button id="onboardSkip">Skip setup</button></div>
 <h2 id="onboardTitle"></h2><p id="onboardText"></p><p id="onboardStatus" role="status"></p>
+<div id="onboardSize" hidden>
+<div class="row"><label for="onboardWidth">Default size</label><div class="dims"><input id="onboardWidth" type="number" min="220" max="1200" step="10" aria-label="Default width"><span>×</span><input id="onboardHeight" type="number" min="180" max="1000" step="10" aria-label="Default height"></div></div>
+<div class="row" style="margin-top:8px"><small id="onboardSizeNote" style="margin:0;color:var(--sub)"></small><button id="onboardSizeReset" type="button">Reset</button></div>
+</div>
 <div class="row"><button id="onboardAction" hidden></button></div>
 <div class="row"><button id="onboardBack">Back</button><button id="onboardNext">Continue</button></div>
 </dialog>
@@ -744,6 +754,18 @@ function applyPreferences(p){
   if(typeof p.bubbles==='boolean'){bubble=p.bubbles;bubbleLabel()}
   $('#showBubble').checked=bubble
   $('#bubbleWindow').checked=!!p.bubbleWindow
+  if(typeof p.windowWidth==='number'&&typeof p.windowHeight==='number'){
+    const custom=!!p.windowCustom
+    const label=custom?`${p.windowWidth} × ${p.windowHeight} pt`:'Default (298 × auto)'
+    if(document.activeElement!==$('#winWidth'))$('#winWidth').value=String(p.windowWidth)
+    if(document.activeElement!==$('#winHeight'))$('#winHeight').value=String(p.windowHeight)
+    if(document.activeElement!==$('#onboardWidth'))$('#onboardWidth').value=String(p.windowWidth)
+    if(document.activeElement!==$('#onboardHeight'))$('#onboardHeight').value=String(p.windowHeight)
+    $('#winSizeNote').textContent=label
+    $('#onboardSizeNote').textContent=label
+    $('#resetSize').disabled=!custom
+    $('#onboardSizeReset').hidden=!custom
+  }
   $('#prefError').textContent=p.warning||''
   displayHint()
   if(initialized)sizePanel()
@@ -781,6 +803,7 @@ const onboardSteps=[
   ['Enable accessibility',()=>`Allow ${onboardPrefs?.accessPane||'Accessibility'} to bring selected text into Margin.`],
   ['Screen recording',()=> 'Optional: allow screen recording to use window or screen text as context. Selection-only mode works without it.'],
   ['Choose a model',()=> 'Margin can use Apple Intelligence or an installed local Ollama model. Enable Apple Intelligence in System Settings if needed.'],
+  ['Window size',()=> 'Choose a default width and height for new Margin windows, or leave it untouched for compact automatic sizing.'],
   ['Try it',()=>`Select text in another app, then press ${chord(bindings.toggle)}. Ask a question to start a note.`]
 ]
 function drawOnboarding(){
@@ -788,15 +811,16 @@ function drawOnboarding(){
   $('#onboardProgress').textContent=`${onboardStep+1} / ${onboardSteps.length}`
   $('#onboardTitle').textContent=title; $('#onboardText').textContent=description()
   $('#onboardStatus').textContent=onboardStep===1?(onboardPrefs?.access?'Allowed':'Not yet allowed'):onboardStep===2?(onboardPrefs?.screen?'Allowed':'Optional · not yet allowed'):onboardStep===3?((onboardPrefs?.appleModel?'Apple Intelligence available. ':'Apple Intelligence unavailable. ')+(onboardModels.length?'Local models: '+onboardModels.join(', '):'No local Ollama models detected.')) : ''
+  $('#onboardSize').hidden=onboardStep!==4
   const action=$('#onboardAction'); action.hidden=![1,2].includes(onboardStep)
   action.textContent=onboardStep===1?'Open accessibility settings':'Open screen settings'
   $('#onboardBack').hidden=onboardStep===0
-  $('#onboardNext').textContent=onboardStep===4?'Done':'Continue'
+  $('#onboardNext').textContent=onboardStep===onboardSteps.length-1?'Done':'Continue'
 }
 async function refreshOnboarding(){
   if(onboardChecking||!onboarding.open)return
   onboardChecking=true
-  try{onboardPrefs=await call('preferences'); if(onboardPrefs?.bindings)bindings=onboardPrefs.bindings; const found=await call('models'); if(Array.isArray(found))onboardModels=found; if(onboarding.open)drawOnboarding()}
+  try{onboardPrefs=await call('preferences'); if(onboardPrefs?.bindings)bindings=onboardPrefs.bindings; applyPreferences(onboardPrefs); const found=await call('models'); if(Array.isArray(found))onboardModels=found; if(onboarding.open)drawOnboarding()}
   catch(e){if(onboarding.open)$('#onboardStatus').textContent=e.message||String(e)}
   finally{onboardChecking=false}
 }
@@ -810,11 +834,22 @@ async function openOnboarding(){
 }
 $('#openOnboarding').onclick=openOnboarding
 $('#onboardBack').onclick=()=>{onboardStep--;drawOnboarding()}
-$('#onboardNext').onclick=()=>{if(onboardStep===4){localStorage.setItem('marginOnboardingDone','yes');onboarding.close()}else{onboardStep++;drawOnboarding()}}
+$('#onboardNext').onclick=()=>{if(onboardStep===onboardSteps.length-1){localStorage.setItem('marginOnboardingDone','yes');onboarding.close()}else{onboardStep++;drawOnboarding()}}
 $('#onboardSkip').onclick=()=>{localStorage.setItem('marginOnboardingDone','yes');onboarding.close()}
 $('#onboardAction').onclick=()=>call(onboardStep===1?'access':'recording')
 onboarding.onclose=async()=>{clearInterval(onboardTimer);await call('settings','close');sizePanel();input.focus()}
 
+async function updateWindowSize(payload){
+  try{
+    const updated=await call('windowSize',typeof payload==='string'?payload:JSON.stringify(payload))
+    applyPreferences(updated)
+    if(onboarding.open){onboardPrefs=updated;drawOnboarding()}
+  }catch(err){$('#prefError').textContent=err.message||String(err)}
+}
+$('#winWidth').onchange=$('#winHeight').onchange=()=>updateWindowSize({width:Number($('#winWidth').value)||298,height:Number($('#winHeight').value)||452})
+$('#onboardWidth').onchange=$('#onboardHeight').onchange=()=>updateWindowSize({width:Number($('#onboardWidth').value)||298,height:Number($('#onboardHeight').value)||452})
+$('#useCurrentSize').onclick=()=>updateWindowSize('current')
+$('#resetSize').onclick=$('#onboardSizeReset').onclick=()=>updateWindowSize('reset')
 $('#showBubble').onchange=async e=>{bubble=e.target.checked;bubbleLabel();try{await call('bubble',bubble?'on':'off')}catch(err){error(err);applyPreferences(await call('preferences'))}}
 $('#bubbleWindow').onchange=async e=>{try{await call('bubbleContext',e.target.checked?'on':'off')}catch(err){error(err);applyPreferences(await call('preferences'))}}
 $('#config').onclick=$('#enable').onclick=preferences

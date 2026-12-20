@@ -5,15 +5,52 @@ import WebKit
 import FoundationModels
 import ServiceManagement
 
+struct WindowSize: Equatable {
+    static let defaultWidth = 298
+    static let defaultNoteHeight = 452
+    static let widthRange = 220...1200
+    static let heightRange = 180...1000
+    static let widthKey = "defaultWindowWidth"
+    static let heightKey = "defaultWindowHeight"
+
+    let width: Int
+    let height: Int
+
+    init(width: Int, height: Int) {
+        self.width = min(Self.widthRange.upperBound, max(Self.widthRange.lowerBound, width))
+        self.height = min(Self.heightRange.upperBound, max(Self.heightRange.lowerBound, height))
+    }
+
+    var cgSize: CGSize { CGSize(width: width, height: height) }
+
+    static func load(_ defaults: UserDefaults = .standard) -> WindowSize? {
+        guard defaults.object(forKey: widthKey) != nil,
+              defaults.object(forKey: heightKey) != nil else { return nil }
+        return WindowSize(width: defaults.integer(forKey: widthKey),
+                          height: defaults.integer(forKey: heightKey))
+    }
+
+    func save(_ defaults: UserDefaults = .standard) {
+        defaults.set(width, forKey: Self.widthKey)
+        defaults.set(height, forKey: Self.heightKey)
+    }
+
+    static func reset(_ defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: widthKey)
+        defaults.removeObject(forKey: heightKey)
+    }
+}
+
 // All frames here use AppKit points, including displays left of the main display.
-func placement(_ screen: CGRect, _ window: CGRect?, canvas: Bool) -> CGRect {
+func placement(_ screen: CGRect, _ window: CGRect?, canvas: Bool, defaultSize: CGSize? = nil) -> CGRect {
     let area = screen.insetBy(dx: 12, dy: 12)
     let left = window.map { $0.minX - area.minX - 10 } ?? 0
     let right = window.map { area.maxX - $0.maxX - 10 } ?? 0
     let gap = max(left, right)
-    let ideal: CGFloat = canvas ? 790 : 298
-    let width = min(area.width, gap >= (canvas ? 640 : 266) ? min(ideal, gap) : ideal)
-    let height = min(area.height, canvas ? 740 : 510)
+    let ideal: CGFloat = canvas ? 790 : (defaultSize?.width ?? CGFloat(WindowSize.defaultWidth))
+    let minGap: CGFloat = canvas ? 640 : max(220, ideal - 32)
+    let width = min(area.width, gap >= minGap ? min(ideal, gap) : ideal)
+    let height = min(area.height, canvas ? 740 : (defaultSize?.height ?? 510))
     let top = min(area.maxY, max(area.minY + height, window?.maxY ?? area.maxY))
     let x = right >= left ? area.maxX - width : area.minX
     return CGRect(x: x, y: top - height, width: width, height: height)
@@ -84,6 +121,7 @@ class SelectionButton: NSButton {
 class Panel: NSPanel {
     var shortcut: ((String) -> Void)?
     var settingsFrame: CGRect?
+    var resizedInSettings = false
     override func performKeyEquivalent(with event:NSEvent) -> Bool {
         if settingsFrame == nil, let (command,_) = Commands.shared.bindings.first(where: { $0.key != "toggle" && $0.value.matches(event) }) {
             shortcut?(command)
@@ -112,6 +150,7 @@ class Panel: NSPanel {
             if event.type == .leftMouseDragged {
                 manual = true
                 resized = true
+                if settingsFrame != nil { resizedInSettings = true }
                 var next = initial
                 next.size.width = max(minSize.width,initial.width+point.x-origin.x)
                 next.size.height = max(minSize.height,initial.height+origin.y-point.y)
@@ -527,12 +566,20 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
 
     func preferences() throws -> [String:Any] {
         let commands = Commands.shared
+        let windowSize = WindowSize.load()
         return ["bindings":try JSONSerialization.jsonObject(with:JSONEncoder().encode(commands.bindings)),
                 "hint":commands.hint, "warning":commands.warning, "path":Bundle.main.bundlePath,
                 "access":AXIsProcessTrusted(), "screen":CGPreflightScreenCaptureAccess(),
                 "appleModel":SystemLanguageModel.default.isAvailable,
                 "bubbles":bubbles,
                 "bubbleWindow":UserDefaults.standard.bool(forKey:"bubbleWindowContext"),
+                "windowCustom":windowSize != nil,
+                "windowWidth":windowSize?.width ?? WindowSize.defaultWidth,
+                "windowHeight":windowSize?.height ?? WindowSize.defaultNoteHeight,
+                "windowMinWidth":WindowSize.widthRange.lowerBound,
+                "windowMaxWidth":WindowSize.widthRange.upperBound,
+                "windowMinHeight":WindowSize.heightRange.lowerBound,
+                "windowMaxHeight":WindowSize.heightRange.upperBound,
                 "accessPane":ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
                     ? "Device Control and Data Access" : "Accessibility"]
     }
@@ -566,6 +613,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         NotificationCenter.default.addObserver(forName: NSWindow.willStartLiveResizeNotification, object: panel, queue: .main) { [weak self] _ in
             self?.panel.manual = true
             self?.panel.resized = true
+            if self?.panel.settingsFrame != nil { self?.panel.resizedInSettings = true }
         }
         NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: panel, queue: .main) { [weak self] _ in
             self?.updateGlassAppearance()
@@ -694,7 +742,8 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
             }
             return score(a) < score(b)
         }
-        height = context["quote"]?.isEmpty == false ? 312 : 204
+        let customSize = WindowSize.load()?.cgSize
+        height = customSize?.height ?? (context["quote"]?.isEmpty == false ? 312 : 204)
         resize(false)
         animationID += 1
         let motion = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -738,25 +787,29 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         expanded = canvas
         panel.canvas = canvas
 
+        let customSize = WindowSize.load()?.cgSize
+        let targetWidth = customSize?.width ?? CGFloat(WindowSize.defaultWidth)
         if keep {
             if !canvas && !panel.resized {
                 var frame = panel.frame
                 let area = (panel.screen ?? screen).visibleFrame
                 let top = frame.maxY
-                frame.size.height = min(height,area.height)
-                frame.origin.y = max(area.minY,top-frame.height)
+                frame.size.width = min(targetWidth, area.width)
+                frame.size.height = min(height, area.height)
+                frame.origin.x = min(area.maxX - frame.width, max(area.minX, frame.origin.x))
+                frame.origin.y = max(area.minY, top - frame.height)
                 panel.setFrame(frame,display:true)
             }
             return
         }
         panel.manual = false
         panel.resized = false
-        var frame = placement(screen.visibleFrame, source, canvas: canvas)
+        var frame = placement(screen.visibleFrame, source, canvas: canvas, defaultSize: customSize)
         if !canvas {
             let others = NSApp.windows.compactMap { w -> CGRect? in
                 w is Panel && w !== panel && w.isVisible ? w.frame.insetBy(dx:-6,dy:-6) : nil
             }
-            frame = nearby(screen.visibleFrame,point:anchor,size:CGSize(width:298,height:height),others:others)
+            frame = nearby(screen.visibleFrame,point:anchor,size:CGSize(width:targetWidth,height:height),others:others)
         }
         panel.setFrame(frame, display: true)
     }
@@ -805,6 +858,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                 if text == "open", panel.settingsFrame == nil, let screen = panel.screen {
                     let old = panel.frame
                     panel.settingsFrame = old
+                    panel.resizedInSettings = false
                     let area = screen.visibleFrame.insetBy(dx:10,dy:10)
                     var frame = old
                     frame.size = CGSize(width:min(area.width,max(old.width,374)),height:min(area.height,max(old.height,584)))
@@ -813,8 +867,52 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                     panel.setFrame(frame,display:true)
                 } else if text == "close", let old = panel.settingsFrame {
                     panel.settingsFrame = nil
+                    panel.resizedInSettings = false
                     panel.setFrame(old,display:true)
                 }
+            case "windowSize":
+                func updateStoredSettingsFrame(_ target: CGSize?) {
+                    guard !expanded, let old = panel.settingsFrame,
+                          let area = (panel.screen ?? display ?? NSScreen.main)?.visibleFrame.insetBy(dx: 10, dy: 10) else { return }
+                    var next = old
+                    let w = min(area.width, target?.width ?? CGFloat(WindowSize.defaultWidth))
+                    let h = min(area.height, target?.height ?? height)
+                    next.size = CGSize(width: w, height: h)
+                    next.origin.x = min(area.maxX - w, max(area.minX, old.midX - w / 2))
+                    next.origin.y = min(area.maxY - h, max(area.minY, old.maxY - h))
+                    panel.settingsFrame = next
+                    panel.resized = false
+                    panel.resizedInSettings = false
+                }
+                if text == "reset" {
+                    WindowSize.reset()
+                    height = context["quote"]?.isEmpty == false ? 312 : 228
+                    updateStoredSettingsFrame(nil)
+                } else if text == "current" {
+                    let base: CGSize
+                    if let saved = panel.settingsFrame, !panel.resizedInSettings {
+                        base = expanded ? (compactFrame?.size ?? saved.size) : saved.size
+                    } else {
+                        base = panel.frame.size
+                    }
+                    let next = WindowSize(width: Int(round(base.width)), height: Int(round(base.height)))
+                    next.save()
+                    height = CGFloat(next.height)
+                    updateStoredSettingsFrame(next.cgSize)
+                } else if let raw = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] {
+                    let current = WindowSize.load()
+                    let w = (raw["width"] as? NSNumber)?.intValue ?? current?.width ?? WindowSize.defaultWidth
+                    let h = (raw["height"] as? NSNumber)?.intValue ?? current?.height ?? WindowSize.defaultNoteHeight
+                    let next = WindowSize(width: w, height: h)
+                    next.save()
+                    height = CGFloat(next.height)
+                    updateStoredSettingsFrame(next.cgSize)
+                } else {
+                    throw failure("Invalid window size.")
+                }
+                publishPreferences()
+                respond(try preferences(), nil)
+                return
             case "reveal":
                 NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
             case "commands":
@@ -917,10 +1015,20 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
             case "save", "delete":
                 try Library(file:file).update(text,delete:action == "delete")
             case "canvas":
-                height = CGFloat(Int(text) ?? 228)
+                let requested = CGFloat(Int(text) ?? 228)
+                let customSize = WindowSize.load()?.cgSize
+                height = customSize?.height ?? requested
                 if text == "yes" {
                     if !expanded { resize(true) }
-                } else if expanded || panel.frame.height != height { resize(false) }
+                } else {
+                    let area = ((panel.screen ?? display ?? NSScreen.main)?.visibleFrame.insetBy(dx: 10, dy: 10))
+                    let targetH = min(height, area?.height ?? height)
+                    let rawW = customSize?.width ?? CGFloat(WindowSize.defaultWidth)
+                    let targetW = min(rawW, area?.width ?? rawW)
+                    if expanded || (!panel.resized && (abs(panel.frame.height - targetH) > 0.5 || abs(panel.frame.width - targetW) > 0.5)) {
+                        resize(false)
+                    }
+                }
 
             case "trusted": respond(AXIsProcessTrusted(),nil); return
             case "minimize": panel.orderOut(nil)
@@ -989,6 +1097,18 @@ if CommandLine.arguments.contains("--check") {
             if x != -1200 { precondition(!p.intersects(w)) }
         }
     }
+    let suiteName = "local.margin.anywhere.check.\(UUID().uuidString)"
+    let testDefaults = UserDefaults(suiteName: suiteName)!
+    defer { testDefaults.removePersistentDomain(forName: suiteName) }
+    precondition(WindowSize.load(testDefaults) == nil)
+    WindowSize(width: 90, height: 4000).save(testDefaults)
+    precondition(WindowSize.load(testDefaults) == WindowSize(width: 220, height: 1000))
+    WindowSize(width: 420, height: 560).save(testDefaults)
+    precondition(WindowSize.load(testDefaults) == WindowSize(width: 420, height: 560))
+    let customPlaced = placement(s, nil, canvas: false, defaultSize: WindowSize.load(testDefaults)?.cgSize)
+    precondition(customPlaced.width == 420 && customPlaced.height == 560)
+    WindowSize.reset(testDefaults)
+    precondition(WindowSize.load(testDefaults) == nil)
     Task { @MainActor in
         do { print(try await answer("What is evaporation?")); exit(0) }
         catch { print(error.localizedDescription); exit(1) }
