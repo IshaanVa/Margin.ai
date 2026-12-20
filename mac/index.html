@@ -37,12 +37,14 @@ article small{display:block}
 svg{overflow:visible;position:absolute;pointer-events:none}
 aside{position:absolute;z-index:2;top:59px;right:14px;padding:2px}
 aside button{padding:5px 9px}
-blockquote{margin:6px 0 10px;padding-left:10px;border-left:2px solid var(--wine);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--sub);max-height:75px;overflow:auto;font:italic 15px/1.35 Georgia}
+blockquote{margin:6px 0 10px;padding-left:10px;border-left:2px solid var(--wine);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--sub);max-height:75px;overflow:auto;font:italic 13px/1.35 Georgia}
 form{margin:9px 11px 11px;padding:10px 12px 8px;flex:none}
 textarea{outline:none;resize:none;width:100%;line-height:1.4;font-size:16px;padding:3px 2px}
 #send{border-radius:50%;background:#85243e;color:white;font-size:21px;width:32px;height:32px;padding:0}
 #target,#hint{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #target{color:var(--wine)}
+#reference:has(#target[hidden]){position:absolute;right:16px;z-index:1}
+form{position:relative}
 #notice{color:var(--wine);padding:4px 17px;font-size:12px;max-height:62px;overflow:auto}
 #notice:empty{display:none}
 .entry{display:block;width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:14px 4px;border-bottom:1px solid var(--line)}
@@ -276,7 +278,8 @@ function reset(selection=''){
 }
 function composer(){
   $('#reference').hidden=!quote&&!parentNote
-  $('#target').textContent=parentNote?'Branch · '+parentNote.question:'Selection · '+source.app
+  $('#target').hidden=!parentNote
+  $('#target').textContent=parentNote?'Branch · '+parentNote.question:''
   $('#quote').hidden=!quote
   $('#quote').textContent=quote
   input.placeholder=parentNote?'Ask about this note…':current?'Follow up…':source.paste==='yes'&&!quote?'Paste passage or ask…':'Ask Margin…'
