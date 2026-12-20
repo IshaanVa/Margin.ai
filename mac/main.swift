@@ -62,8 +62,23 @@ class BubblePanel: NSPanel {
     override var canBecomeMain: Bool { false }
 }
 class SelectionButton: NSButton {
+    var onContextMenu: ((NSEvent) -> Void)?
     override var acceptsFirstResponder: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control), let onContextMenu {
+            onContextMenu(event)
+            return
+        }
+        super.mouseDown(with: event)
+    }
+    override func rightMouseDown(with event: NSEvent) {
+        if let onContextMenu {
+            onContextMenu(event)
+            return
+        }
+        super.rightMouseDown(with: event)
+    }
 }
 
 class Panel: NSPanel {
@@ -139,7 +154,7 @@ class Panel: NSPanel {
         super.sendEvent(event)
     }
 }
-class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
+class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessageHandlerWithReply, WKNavigationDelegate {
     lazy var item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     let panel = Panel(contentRect: .zero, styleMask: [.borderless,.nonactivatingPanel,.resizable],
                       backing: .buffered, defer: false)
@@ -202,12 +217,17 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
     var sourcePID: pid_t?
     var height: CGFloat = 228
     var monitor: Any?
+    var bubbleMenuItem: NSMenuItem?
+    var loginMenuItem: NSMenuItem?
     var bubbles: Bool { !UserDefaults.standard.bool(forKey: "disableBubble") }
 
     var dragStart = NSPoint.zero
     var lastDrag = NSPoint.zero
+    var maxDragDistance: CGFloat = 0
+    var downModifiers: NSEvent.ModifierFlags = []
     var direction = CGPoint(x:1,y:0)
     var dragged = false
+    var lastSelection: TextSelection?
     var collapsed = false
     var document: DocumentAnchor?
     var pinPoint: CGPoint?
@@ -271,7 +291,21 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         }
         button.imageScaling = .scaleProportionallyUpOrDown
         button.imagePosition = .imageOnly
-        button.toolTip = "Ask Margin"
+        button.toolTip = "Ask Margin · Right-click to turn off"
+        button.onContextMenu = { [weak self, weak button] _ in
+            guard let self, let button else { return }
+            self.selectionWork?.cancel()
+            let menu = NSMenu()
+            let off = NSMenuItem(title: "Turn off bubble", action: #selector(self.turnOffBubble), keyEquivalent: "")
+            off.target = self
+            menu.addItem(off)
+            _ = menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
+            if self.bubbles, self.bubble.isVisible {
+                let expiry = DispatchWorkItem { [weak self] in self?.dismissBubble() }
+                self.selectionWork = expiry
+                DispatchQueue.main.asyncAfter(deadline: .now() + 8, execute: expiry)
+            }
+        }
         bubble.contentView = button
         bubble.backgroundColor = .clear
         bubble.isOpaque = false
@@ -279,12 +313,26 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         bubble.level = .popUpMenu
         bubble.hidesOnDeactivate = false
         bubble.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary]
+        if bubbles, AXIsProcessTrusted(), let app = NSWorkspace.shared.frontmostApplication, app != .current {
+            lastSelection = currentTextSelection(app)
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            guard let self else { return }
+            self.dismissBubble()
+            guard self.bubbles, AXIsProcessTrusted(), !self.dragged, !self.downModifiers.contains(.shift),
+                  let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+                  app != .current else { return }
+            self.lastSelection = currentTextSelection(app)
+        }
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown,.leftMouseDragged,.leftMouseUp,.rightMouseDown,.scrollWheel]) { [weak self] event in
             guard let self else { return }
             guard self.bubbles, !Sharing.shared.isPicking else { return }
             let point = NSEvent.mouseLocation
             if event.type == .leftMouseDragged {
-                self.dragged = true
+                let dist = hypot(point.x - self.dragStart.x, point.y - self.dragStart.y)
+                self.maxDragDistance = max(self.maxDragDistance, dist)
+                if dist >= 5 { self.dragged = true }
+                if self.bubble.isVisible, dist >= 3 { self.dismissBubble() }
                 self.updateDirection(point)
                 return
             }
@@ -293,6 +341,8 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
             if event.type == .leftMouseDown {
                 self.dragStart = point
                 self.lastDrag = point
+                self.maxDragDistance = 0
+                self.downModifiers = event.modifierFlags
                 self.direction = CGPoint(x:1,y:0)
                 self.dragged = false
             }
@@ -304,32 +354,38 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
             }
             if event.type == .leftMouseUp {
                 self.updateDirection(point)
-                self.checkHighlight(app,point,multiClick:event.clickCount >= 2)
+                let isDrag = self.dragged && self.maxDragDistance >= 5
+                let isShift = event.modifierFlags.contains(.shift) || self.downModifiers.contains(.shift)
+                let isMultiClick = event.clickCount >= 2
+                self.checkHighlight(app, point, startPoint: isDrag ? self.dragStart : nil, gesture: isDrag || isShift || isMultiClick)
             }
         }
     }
 
-    func checkHighlight(_ app:NSRunningApplication, _ point:NSPoint, multiClick:Bool) {
-        let gesture = multiClick || (dragged && hypot(point.x-dragStart.x,point.y-dragStart.y) >= 8)
+    func checkHighlight(_ app:NSRunningApplication, _ point:NSPoint, startPoint:NSPoint?, gesture:Bool) {
+        selectionWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, self.bubbles, app.isActive, app != .current, !Sharing.shared.isPicking,
+            guard let self, self.bubbles, AXIsProcessTrusted(),
+                  app.isActive, app != .current, !Sharing.shared.isPicking else { return }
+            let current = currentTextSelection(app, at: point, fallback: startPoint)
+            let previous = self.lastSelection
+            self.lastSelection = current
+            guard gesture, let current, current != previous,
                   let area = NSScreen.screens.first(where: { $0.frame.contains(point) })?.visibleFrame else { return }
-            let text = selectedText(app,at:point)
-            guard !text.isEmpty || gesture else { return }
-            self.bubble.contentView?.toolTip = !text.isEmpty ? "Ask Margin" :
-                AXIsProcessTrusted() ? "Copy selection into Margin" : "Set up selection access or paste a passage"
-            self.pendingSelection = (app.processIdentifier, text, point)
+            self.bubble.contentView?.toolTip = "Ask Margin · Right-click to turn off"
+            self.pendingSelection = (app.processIdentifier, current.text, point)
             self.pop(at:point,in:area)
             let expiry = DispatchWorkItem { [weak self] in self?.dismissBubble() }
             self.selectionWork = expiry
             DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: expiry)
         }
         selectionWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.10, execute: work)
     }
 
     func dismissBubble() {
         selectionWork?.cancel()
+        selectionWork = nil
         pendingSelection = nil
         bubble.orderOut(nil)
     }
@@ -367,11 +423,17 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         }
         NSApp.mainMenu = menu
         let status = NSMenu()
+        status.delegate = self
         status.addItem(withTitle: "New Note", action: #selector(newNote), keyEquivalent: "").target = self
         status.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: "").target = self
+        let bubbleToggle = status.addItem(withTitle: "Show selection bubble", action: #selector(toggleBubbleMenu(_:)), keyEquivalent: "")
+        bubbleToggle.target = self
+        bubbleToggle.state = bubbles ? .on : .off
+        bubbleMenuItem = bubbleToggle
         let login = status.addItem(withTitle: "Launch at Login", action: #selector(toggleLogin(_:)), keyEquivalent: "")
         login.target = self
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        loginMenuItem = login
         status.addItem(.separator())
         status.addItem(withTitle: "Quit Margin Anywhere", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         item.menu = status
@@ -410,6 +472,35 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         target.evalJS("document.getElementById('hide').click()")
     }
 
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        bubbleMenuItem?.state = bubbles ? .on : .off
+        loginMenuItem?.state = SMAppService.mainApp.status == .enabled ? .on : .off
+    }
+
+    func setBubbles(_ enabled: Bool) {
+        if let root = NSApp.delegate as? Companion, root !== self {
+            root.setBubbles(enabled)
+            return
+        }
+        UserDefaults.standard.set(!enabled, forKey: "disableBubble")
+        bubbleMenuItem?.state = enabled ? .on : .off
+        if !enabled {
+            dismissBubble()
+            lastSelection = nil
+        } else if AXIsProcessTrusted(), let app = NSWorkspace.shared.frontmostApplication, app != .current {
+            lastSelection = currentTextSelection(app)
+        }
+        publishPreferences()
+    }
+
+    @objc func toggleBubbleMenu(_ sender: NSMenuItem) {
+        setBubbles(!bubbles)
+    }
+
+    @objc func turnOffBubble() {
+        setBubbles(false)
+    }
+
     @objc func toggleLogin(_ sender: NSMenuItem) {
         do {
             if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
@@ -440,6 +531,7 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                 "hint":commands.hint, "warning":commands.warning, "path":Bundle.main.bundlePath,
                 "access":AXIsProcessTrusted(), "screen":CGPreflightScreenCaptureAccess(),
                 "appleModel":SystemLanguageModel.default.isAvailable,
+                "bubbles":bubbles,
                 "bubbleWindow":UserDefaults.standard.bool(forKey:"bubbleWindowContext"),
                 "accessPane":ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
                     ? "Device Control and Data Access" : "Accessibility"]
@@ -715,7 +807,7 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                     panel.settingsFrame = old
                     let area = screen.visibleFrame.insetBy(dx:10,dy:10)
                     var frame = old
-                    frame.size = CGSize(width:min(area.width,max(old.width,374)),height:min(area.height,max(old.height,552)))
+                    frame.size = CGSize(width:min(area.width,max(old.width,374)),height:min(area.height,max(old.height,584)))
                     frame.origin.x = min(area.maxX-frame.width,max(area.minX,old.midX-frame.width/2))
                     frame.origin.y = min(area.maxY-frame.height,max(area.minY,old.midY-frame.height/2))
                     panel.setFrame(frame,display:true)
@@ -781,8 +873,7 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                 UserDefaults.standard.set(text == "on",forKey:"bubbleWindowContext")
                 publishPreferences()
             case "bubble":
-                UserDefaults.standard.set(text == "off", forKey: "disableBubble")
-                (NSApp.delegate as? Companion)?.dismissBubble()
+                setBubbles(text != "off")
             case "read":
                 let id = display?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
                 let target = windowID, pid = sourcePID

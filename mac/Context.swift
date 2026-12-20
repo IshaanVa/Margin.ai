@@ -26,41 +26,113 @@ private func selectionPath(_ element: AXUIElement) -> [AXUIElement]? {
     return path
 }
 
-func selectedText(_ app: NSRunningApplication, at point:NSPoint? = nil) -> String {
-    guard AXIsProcessTrusted(), app != .current else { return "" }
-    let ax = AXUIElementCreateApplication(app.processIdentifier)
+struct TextSelection: Equatable {
+    let pid: pid_t
+    let element: AXUIElement
+    let rangeLocation: Int?
+    let rangeLength: Int
+    let markerRange: CFTypeRef?
+    let text: String
+
+    static func == (lhs: TextSelection, rhs: TextSelection) -> Bool {
+        guard lhs.pid == rhs.pid,
+              CFEqual(lhs.element, rhs.element),
+              lhs.rangeLocation == rhs.rangeLocation,
+              lhs.rangeLength == rhs.rangeLength,
+              lhs.text == rhs.text else { return false }
+        switch (lhs.markerRange, rhs.markerRange) {
+        case (nil, nil): return true
+        case let (a?, b?): return CFEqual(a, b)
+        default: return false
+        }
+    }
+}
+
+private func isTextInputRole(_ role: String?) -> Bool {
+    role == kAXTextFieldRole || role == kAXTextAreaRole || role == "AXSearchField" || role == kAXComboBoxRole
+}
+
+func currentTextSelection(_ app: NSRunningApplication, at point: NSPoint? = nil, fallback: NSPoint? = nil) -> TextSelection? {
+    guard AXIsProcessTrusted(), app != .current else { return nil }
+    let pid = app.processIdentifier
+    let ax = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(ax, 0.15)
     var visited = Set<AXUIElement>()
     if let focused = axAttribute(ax, kAXFocusedUIElementAttribute), CFGetTypeID(focused) == AXUIElementGetTypeID() {
-        guard let path = selectionPath(focused as! AXUIElement) else { return "" }
-        if let text = selection(in:path, visited:&visited) { return text }
+        guard let path = selectionPath(focused as! AXUIElement) else { return nil }
+        if let found = selection(in: path, pid: pid, visited: &visited) { return found }
     }
     // Documents and embedded web views can expose a selection only at the pointer.
-    if let point, let top = NSScreen.screens.first?.frame.maxY {
-        var hit: AXUIElement?
-        if AXUIElementCopyElementAtPosition(ax,Float(point.x),Float(top-point.y),&hit) == .success,
-           let hit, let path = selectionPath(hit) {
-            return selection(in:path, visited:&visited) ?? ""
+    if let top = NSScreen.screens.first?.frame.maxY {
+        for candidate in [point, fallback].compactMap({ $0 }) {
+            var hit: AXUIElement?
+            if AXUIElementCopyElementAtPosition(ax, Float(candidate.x), Float(top - candidate.y), &hit) == .success,
+               let hit, let path = selectionPath(hit),
+               let found = selection(in: path, pid: pid, visited: &visited) {
+                return found
+            }
         }
     }
-    return ""
+    return nil
 }
 
-private func selection(in path:[AXUIElement], visited:inout Set<AXUIElement>) -> String? {
+func selectedText(_ app: NSRunningApplication, at point:NSPoint? = nil) -> String {
+    currentTextSelection(app, at: point)?.text ?? ""
+}
+
+private func selection(in path:[AXUIElement], pid: pid_t, visited:inout Set<AXUIElement>) -> TextSelection? {
     func excerpt(_ value:CFTypeRef?) -> String? {
         guard let text = (value as? String)?.trimmingCharacters(in:.whitespacesAndNewlines),
               !text.isEmpty else { return nil }
         return String(text.prefix(2400))
     }
-    for target in path where visited.insert(target).inserted {
-        if let text = excerpt(axAttribute(target,kAXSelectedTextAttribute)) { return text }
-        // WebKit can expose a text marker range instead of a character range.
-        for (selection, query) in [(kAXSelectedTextRangeAttribute,kAXStringForRangeParameterizedAttribute),
-                                   ("AXSelectedTextMarkerRange","AXStringForTextMarkerRange")] {
-            var value: CFTypeRef?
-            if let range = axAttribute(target,selection),
-               AXUIElementCopyParameterizedAttributeValue(target,query as CFString,range,&value) == .success,
-               let text = excerpt(value) { return text }
+    for target in path {
+        let role = axAttribute(target, kAXRoleAttribute) as? String
+        if !visited.insert(target).inserted {
+            if isTextInputRole(role) { return nil }
+            continue
+        }
+        var hasCharRange = false
+        var cfRange = CFRange(location: 0, length: 0)
+        if let rawRange = axAttribute(target, kAXSelectedTextRangeAttribute),
+           CFGetTypeID(rawRange) == AXValueGetTypeID(),
+           AXValueGetValue(rawRange as! AXValue, .cfRange, &cfRange) {
+            hasCharRange = true
+            if cfRange.length <= 0 {
+                if isTextInputRole(role) { return nil }
+                continue
+            }
+            var parameterized: CFTypeRef?
+            let rawText = axAttribute(target, kAXSelectedTextAttribute) ?? (
+                AXUIElementCopyParameterizedAttributeValue(target, kAXStringForRangeParameterizedAttribute as CFString, rawRange, &parameterized) == .success ? parameterized : nil
+            )
+            if let text = excerpt(rawText) {
+                return TextSelection(pid: pid, element: target, rangeLocation: cfRange.location, rangeLength: cfRange.length, markerRange: nil, text: text)
+            }
+            continue
+        }
+        // WebKit and Chromium can expose a text marker range instead of a character range.
+        var hasMarkerRange = false
+        if let markerRange = axAttribute(target, "AXSelectedTextMarkerRange") {
+            var rawLength: CFTypeRef?
+            if AXUIElementCopyParameterizedAttributeValue(target, "AXLengthForTextMarkerRange" as CFString, markerRange, &rawLength) == .success,
+               let len = rawLength as? Int {
+                hasMarkerRange = true
+                if len <= 0 { continue }
+            }
+            var parameterized: CFTypeRef?
+            let copied = AXUIElementCopyParameterizedAttributeValue(target, "AXStringForTextMarkerRange" as CFString, markerRange, &parameterized) == .success
+            if copied { hasMarkerRange = true }
+            let rawText = (copied ? parameterized : nil) ?? axAttribute(target, kAXSelectedTextAttribute)
+            if let text = excerpt(rawText) {
+                let len = (rawLength as? Int) ?? text.utf16.count
+                guard len > 0 else { continue }
+                return TextSelection(pid: pid, element: target, rangeLocation: nil, rangeLength: len, markerRange: markerRange, text: text)
+            }
+            if hasMarkerRange { continue }
+        }
+        if !hasCharRange, !hasMarkerRange, let text = excerpt(axAttribute(target, kAXSelectedTextAttribute)) {
+            return TextSelection(pid: pid, element: target, rangeLocation: nil, rangeLength: text.utf16.count, markerRange: nil, text: text)
         }
     }
     return nil
