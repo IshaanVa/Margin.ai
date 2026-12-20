@@ -150,6 +150,7 @@ extension Companion {
             guard let self,self.collapsed else { return }
             self.panel.orderOut(nil)
             self.panel.alphaValue = 1
+            DispatchQueue.main.async { LinkOverlay.shared.refresh() }
             if self.document == nil { self.bindPin(at:self.anchor) } else { self.startTracking() }
         }
     }
@@ -197,5 +198,6 @@ extension Companion {
         }
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(view)
+        LinkOverlay.shared.refresh()
     }
 }
