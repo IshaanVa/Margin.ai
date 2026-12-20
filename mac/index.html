@@ -129,6 +129,7 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 #prefs .row+.row{margin-top:4px}
 #prefs #prefError{color:var(--wine);white-space:normal}
 #prefs .sticky{position:sticky;top:-12px;padding:8px 0;background:var(--surface)}
+#prefs input[type=checkbox]{accent-color:var(--wine);width:15px;height:15px;cursor:pointer}
 #keys button{min-width:57px}
 #onboarding{width:min(370px,calc(100vw - 18px));overflow:auto;padding:18px;max-height:calc(100vh - 16px)}
 #onboarding h2{margin:8px 0} #onboarding p{font-size:13px;line-height:1.5;color:var(--sub)}
@@ -153,6 +154,7 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <small>If a switch is on but access fails, quit Margin, remove its entry and add this copy again in Privacy &amp; Security. Then reopen Margin.</small>
 <small id="appPath"></small>
 <div class="row"><button id="reveal">Show in Finder</button><button id="screenSettings">Screen settings…</button></div></section>
+<section><label class="row"><span>Bubble includes window context</span><input id="bubbleWindow" type="checkbox"></label><small>Start notes opened from the selection bubble with window context. Otherwise they start with selection only.</small></section>
 <section><div class="row"><h2>Shortcuts</h2><button id="resetKeys">Reset</button></div>
 <small>Click a shortcut and press a modifier with a letter or number. Only the first shortcut works outside Margin.</small>
 <div id="keys"></div></section><section><button id="openOnboarding">Open setup guide</button></section></dialog>
@@ -272,13 +274,13 @@ mode.onchange=async()=>{
         if(typeof selected==='string'&&selected){ quote=selected;render() }
       }
     }
-    $('#notice').textContent=next==='selection'&&!quote
+    $('#notice').textContent=next==='selection'&&!quote&&!current
       ? 'Select text in the source app, then press '+chord(bindings.toggle)+' or use Services → Ask Margin.'
       : ''
     occupancy()
     sizePanel()
   }catch(e){mode.value=scope;error(e)}
-  finally{changingMode=false;mode.disabled=busy}
+  finally{changingMode=false;mode.disabled=false}
 }
 $('#bubble').onclick=()=>{bubble=!bubble;call('bubble',bubble?'on':'off');bubbleLabel();render()}
 $('#hide').onclick=()=>historyOpen?openHistory():call(busy?'minimize':'hide')
@@ -305,8 +307,8 @@ function composer(){
   $('#quote').textContent=quote
   input.placeholder=parentNote?'Ask about this note…':current?'Follow up…':source.paste==='yes'&&!quote?'Paste passage or ask…':'Ask Margin…'
   $('#hint').textContent=busy?'Thinking…':parentNote?'New branch':current?'Follow-up':quote?'':source.app
-  mode.disabled=busy||changingMode
-  mode.hidden=!!current||busy
+  mode.disabled=changingMode
+  mode.hidden=false
   $('#reference').hidden=busy||(!quote&&!parentNote)
   $('#quote').hidden=busy||!quote
   if(busy)input.placeholder='Ask a follow-up…'
@@ -513,13 +515,13 @@ form.onsubmit=e=>{
   e.preventDefault()
   const question=input.value.trim()
   if(!question||!initialized||changingMode||(!busy&&mode.disabled))return
-  queue.push({question,choice:model.value})
+  queue.push({question,choice:model.value,turnScope:scope,snapshot:scope==='snapshot'?transcript:''})
   input.value=''
   if(!busy)respond()
   else drawPending()
 }
 async function respond(){
-  const {question,choice}=queue[0]
+  const {question,choice,turnScope,snapshot}=queue[0]
   const parent=parentNote||focusedNote||current?.items.at(-1)
   const chain=[]
   for(let n=parent;n;n=current.items.find(x=>x.id===n.parent)){
@@ -527,21 +529,21 @@ async function respond(){
   }
   busy=true;call('working','yes')
   streamID=crypto.randomUUID();streamText='';streamStopped=false
-  streamStage=!current&&scope!=='snapshot'&&scope!=='selection'?'Reading window…':'Thinking…'
+  streamStage=turnScope==='window'||turnScope==='screen'?'Reading window…':'Thinking…'
   $('#notice').textContent=''
   render()
   try{
-    if(!current&&scope!=='snapshot')transcript=scope==='selection'?'':await call('read',scope)
+    const turnText=turnScope==='snapshot'?snapshot:turnScope==='selection'?'':await call('read',turnScope)
     if(streamStopped)throw new Error('Stopped')
     streamStage='Thinking…';drawPending()
     const prior=chain.join('\n').slice(-2600)
     const budget=Math.max(600,7800-question.length-quote.length-prior.length)
-    const start=Math.max(0,transcript.indexOf(quote.slice(0,40))-Math.floor(budget/3))
-    const prompt='Screen reference:\n'+transcript.slice(start,start+budget)+'\nPrevious notes:\n'+prior+'\nQuoted passage:\n'+quote+'\nFinal question: '+question
+    const start=Math.max(0,turnText.indexOf(quote.slice(0,40))-Math.floor(budget/3))
+    const prompt='Screen reference:\n'+turnText.slice(start,start+budget)+'\nPrevious notes:\n'+prior+'\nQuoted passage:\n'+quote+'\nFinal question: '+question
     const answer=await call('ask',prompt,choice,streamID)
     if(streamStopped)throw new Error('Stopped')
     if(!current){
-      const app=scope==='snapshot'&&!quote?$('#snapshot').dataset.source:source.app
+      const app=turnScope==='snapshot'&&!quote?($('#snapshot')?.dataset.source||source.app):source.app
       current={id:crypto.randomUUID(),app,items:[]}
       notes.unshift(current)
     }
@@ -736,6 +738,7 @@ function applyPreferences(p){
   $('#appPath').textContent=p.path
   $('#axStatus').textContent=p.access?'Allowed':'Enable…'
   $('#screenStatus').textContent=p.screen?'Allowed':'Check'
+  $('#bubbleWindow').checked=!!p.bubbleWindow
   $('#prefError').textContent=p.warning||''
   displayHint()
   if(initialized)sizePanel()
@@ -807,6 +810,7 @@ $('#onboardSkip').onclick=()=>{localStorage.setItem('marginOnboardingDone','yes'
 $('#onboardAction').onclick=()=>call(onboardStep===1?'access':'recording')
 onboarding.onclose=async()=>{clearInterval(onboardTimer);await call('settings','close');sizePanel();input.focus()}
 
+$('#bubbleWindow').onchange=async e=>{try{await call('bubbleContext',e.target.checked?'on':'off')}catch(err){error(err);applyPreferences(await call('preferences'))}}
 $('#config').onclick=$('#enable').onclick=preferences
 $('#resetKeys').onclick=()=>changeKeys(null)
 $('#done').onclick=()=>prefs.close()

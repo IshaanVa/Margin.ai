@@ -440,6 +440,7 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                 "hint":commands.hint, "warning":commands.warning, "path":Bundle.main.bundlePath,
                 "access":AXIsProcessTrusted(), "screen":CGPreflightScreenCaptureAccess(),
                 "appleModel":SystemLanguageModel.default.isAvailable,
+                "bubbleWindow":UserDefaults.standard.bool(forKey:"bubbleWindowContext"),
                 "accessPane":ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
                     ? "Device Control and Data Access" : "Accessibility"]
     }
@@ -581,8 +582,18 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
         if origin == .bubble && selection == "" { context["paste"] = "yes" }
         context["bubbles"] = bubbles ? "yes" : "no"
         context["access"] = AXIsProcessTrusted() ? "yes" : "no"
-        let mode = UserDefaults.standard.string(forKey:"mode") ?? (CGPreflightScreenCaptureAccess() ? "window" : "selection")
-        context["mode"] = origin == .service ? "selection" : mode
+        let savedMode = UserDefaults.standard.string(forKey:"mode") ?? (CGPreflightScreenCaptureAccess() ? "window" : "selection")
+        let hasWindow = windowID != nil && sourcePID != nil
+        let wanted: String
+        switch origin {
+        case .service:
+            wanted = "selection"
+        case .bubble:
+            wanted = UserDefaults.standard.bool(forKey:"bubbleWindowContext") && CGPreflightScreenCaptureAccess() ? "window" : "selection"
+        case .shortcut:
+            wanted = savedMode
+        }
+        context["mode"] = (wanted == "window" && !hasWindow) ? "selection" : wanted
         display = NSScreen.screens.first(where: { $0.frame.contains(anchor) }) ?? NSScreen.screens.max { a, b in
             func score(_ s: NSScreen) -> CGFloat {
                 guard let source else { return s.frame.contains(NSEvent.mouseLocation) ? 1 : 0 }
@@ -766,6 +777,9 @@ class Companion: NSObject, NSApplicationDelegate, WKScriptMessageHandlerWithRepl
                       app.isActive else { respond("",nil); return }
                 respond(selectedText(app,at:anchor),nil)
                 return
+            case "bubbleContext":
+                UserDefaults.standard.set(text == "on",forKey:"bubbleWindowContext")
+                publishPreferences()
             case "bubble":
                 UserDefaults.standard.set(text == "off", forKey: "disableBubble")
                 (NSApp.delegate as? Companion)?.dismissBubble()
