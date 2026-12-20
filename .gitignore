@@ -1,0 +1,9 @@
+.DS_Store
+/mac/build/
+/dist/
+.env
+.env.*
+*.log
+*.p12
+*.mobileprovision
+*.provisionprofile
