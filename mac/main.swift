@@ -581,6 +581,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         }
         button.imageScaling = .scaleProportionallyUpOrDown
         button.imagePosition = .imageOnly
+        button.focusRingType = .none
         button.toolTip = "Ask Margin · Right-click to turn off"
         button.onContextMenu = { [weak self, weak button] _ in
             guard let self, let button else { return }
@@ -599,7 +600,8 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         bubble.contentView = button
         bubble.backgroundColor = .clear
         bubble.isOpaque = false
-        bubble.hasShadow = true
+        // No window shadow: on a 24-point round window it traces the edge as a dark ring.
+        bubble.hasShadow = false
         bubble.level = .popUpMenu
         bubble.hidesOnDeactivate = false
         bubble.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary]
