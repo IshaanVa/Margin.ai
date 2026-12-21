@@ -189,8 +189,25 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 #prefs .slider output{color:var(--sub);font-variant-numeric:tabular-nums}
 #prefs input[type=range]{display:block;width:100%;margin:4px 0 0;accent-color:var(--wine);cursor:pointer}
 #keys button{min-width:57px}
-.dims{display:flex;align-items:center;gap:6px}
-.dims input{width:64px;padding:5px 7px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:var(--t-control);text-align:right}
+#sizePicker{position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:var(--bg);color:var(--ink);overflow:auto}
+#sizePicker::backdrop{background:transparent}
+.sizePickerInner{height:100%;display:flex;flex-direction:column}
+.sizeSample{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto}
+.sizeSample header button:first-child{width:auto;padding-inline:0}
+.sizeSample header button:nth-child(3),.sizeSample header button:last-child{font-size:20px}
+.sizeSample article{padding:0 20px;margin-bottom:auto}
+.sizeSample form{margin-block:3px 8px;padding:6px 10px}
+.sizeSample select{font-size:var(--t-caption);padding:5px 2px;min-width:0}
+.sizeSample form button{background:#85243e;color:white;width:29px;height:29px;padding:0;border-radius:50%;font-size:20px;flex:none}
+.sizePickerTop,.sizePickerControls{display:flex;align-items:center;gap:3px;padding:0 14px;justify-content:space-between}
+.sizePickerTop{border-top:1px solid var(--line);padding-top:9px}
+#sizeReadout{font-variant-numeric:tabular-nums;font-weight:var(--w-medium);white-space:nowrap}
+.sizePickerControls{padding-block:6px 12px}
+.sizePickerControls button{font-size:var(--t-small);padding:6px}
+#sizeDone{background:#85243e;color:white;padding-inline:13px}
+#sizeCancel{margin-left:auto}
+@media(max-width:275px){.sizePickerControls,.sizePickerTop{padding-inline:8px}.sizePickerControls button,#sizeDone{padding-inline:4px}.sizePickerTop small{font-size:var(--t-micro)}}
+@media(max-height:340px){.sizeSample p{margin:3px 0}.sizeSample h2{margin:2px 0}.sizeSample textarea{height:26px}}
 #onboarding{width:min(370px,calc(100vw - 18px));overflow:auto;padding:18px;max-height:calc(100vh - 16px)}
 #onboarding h2{margin:8px 0} #onboarding p{font-size:var(--t-control);line-height:var(--lh-body);color:var(--sub)}
 #onboarding .row{justify-content:space-between;gap:8px} #onboarding button{padding:7px 10px;background:var(--bg);color:var(--wine)}
@@ -244,9 +261,7 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <div class="sticky"><div class="row"><h2 id="prefTitle">Settings</h2><button id="done">Done</button></div><small id="prefError" role="status"></small></div>
 <section data-pane="general" aria-labelledby="pref-toggle-general">
 <div class="row grp"><h3>New windows</h3><small id="winSizeNote" style="margin:0"></small></div>
-<div class="row"><label for="winWidth">Default size</label><div class="dims"><input id="winWidth" type="number" min="220" max="1200" step="10" aria-label="Default width"><span>×</span><input id="winHeight" type="number" min="180" max="1000" step="10" aria-label="Default height"></div></div>
-<small>Width (220–1200) and height (180–1000) for new Margin windows. Default uses 298 pt width and automatic height.</small>
-<div class="row"><button id="useCurrentSize" type="button">Use current window size</button><button id="resetSize" type="button">Reset</button></div>
+<div class="row"><button id="chooseSize" type="button">Choose window size…</button></div>
 <div class="row grp"><h3>Branches</h3></div>
 <div class="row"><label for="branchSurface">Branch layout</label><select id="branchSurface"><option value="canvas">Canvas window</option><option value="screen">Screen floaters</option></select></div>
 <small>Open branches inside an expandable canvas window or as linked floating notes on screen. Option-click Branch (or use the secondary action) to switch once.</small>
@@ -299,12 +314,12 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <div class="row"><small class="progress" id="onboardProgress"></small><button id="onboardSkip">Skip setup</button></div>
 <h2 id="onboardTitle"></h2><p id="onboardText"></p><p id="onboardStatus" role="status"></p>
 <div id="onboardSize" hidden>
-<div class="row"><label for="onboardWidth">Default size</label><div class="dims"><input id="onboardWidth" type="number" min="220" max="1200" step="10" aria-label="Default width"><span>×</span><input id="onboardHeight" type="number" min="180" max="1000" step="10" aria-label="Default height"></div></div>
-<div class="row" style="margin-top:8px"><small id="onboardSizeNote" style="margin:0;color:var(--sub)"></small><button id="onboardSizeReset" type="button">Reset</button></div>
+<div class="row"><small id="onboardSizeNote"></small><button id="onboardChooseSize" type="button">Choose window size…</button></div>
 </div>
 <div class="row"><button id="onboardAction" hidden></button></div>
 <div class="row"><button id="onboardBack">Back</button><button id="onboardNext">Continue</button></div>
 </dialog>
+
 <nav hidden><button id="config">Settings…</button><button id="paste">Attach copied text</button><button id="bubble">Selection bubble</button><button id="remove">Delete note</button><button id="quit">Quit Margin</button></nav>
 <button id="enable" hidden>Set up automatic import…</button>
 <main></main><button id="pick" hidden title="Branch from highlight" aria-label="Branch from highlight"></button>
@@ -317,6 +332,16 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <textarea rows="2" placeholder="Ask Margin…" aria-label="Question" maxlength="2200"></textarea>
 <div class="row"><select id="model" aria-label="Answer model" title="Answer model"><option value="" title="Apple Intelligence">Apple</option></select><select id="mode" aria-label="Screen context"><option value="selection">Selection only</option><option value="window">Window text</option><option value="screen">Screen text</option><option value="pickWindow">Choose window…</option><option value="pickScreen">Choose display…</option></select><small id="hint"></small><button id="send" aria-label="Ask" class="push">↑</button></div>
 </form>
+<dialog id="sizePicker" aria-label="Choose window size"><div class="sizePickerInner">
+<div class="sizeSample">
+<article inert><h2>Why does ice float?</h2><p>Water expands when it freezes. The same mass takes up more space, so ice is less dense.</p>
+<div class="branchRow"><button id="sampleBranch"></button><button id="sampleFloat" class="branchAlt"></button></div></article>
+<form inert><textarea rows="2" placeholder="Ask Margin…"></textarea>
+<div class="row"><select><option>Apple</option></select><select><option>Selection only</option></select><button class="push">↑</button></div></form>
+</div>
+<div class="sizePickerTop"><small>Drag an edge to resize</small><output id="sizeReadout"></output></div>
+<div class="sizePickerControls"><button id="sizeReset">Reset to default</button><button id="sizeCancel">Cancel</button><button id="sizeDone">Done</button></div>
+</div></dialog>
 <script>
 const $ = s => document.querySelector(s)
 const call = (action,text='',model='',id='') => window.webkit.messageHandlers.margin.postMessage({action,text,model,id})
@@ -1192,14 +1217,8 @@ function applyPreferences(p){
   if(typeof p.windowWidth==='number'&&typeof p.windowHeight==='number'){
     const custom=!!p.windowCustom
     const label=custom?`${p.windowWidth} × ${p.windowHeight} pt`:'Default (298 × auto)'
-    if(document.activeElement!==$('#winWidth'))$('#winWidth').value=String(p.windowWidth)
-    if(document.activeElement!==$('#winHeight'))$('#winHeight').value=String(p.windowHeight)
-    if(document.activeElement!==$('#onboardWidth'))$('#onboardWidth').value=String(p.windowWidth)
-    if(document.activeElement!==$('#onboardHeight'))$('#onboardHeight').value=String(p.windowHeight)
     $('#winSizeNote').textContent=label
     $('#onboardSizeNote').textContent=label
-    $('#resetSize').disabled=!custom
-    $('#onboardSizeReset').hidden=!custom
   }
   if(typeof p.dreaming==='boolean'){
     $('#dreaming').checked=p.dreaming
@@ -1220,7 +1239,7 @@ function applyPreferences(p){
   }
   $('#prefError').textContent=p.warning||''
   displayHint()
-  if(initialized)sizePanel()
+  if(initialized&&!$('#sizePicker').open)sizePanel()
   keyRows()
 }
 function keyRows(){
@@ -1262,7 +1281,7 @@ const onboardSteps=[
   ['Enable accessibility',()=>`Allow ${onboardPrefs?.accessPane||'Accessibility'} to bring selected text into Margin.`],
   ['Screen recording',()=> 'Optional: allow screen recording to use window or screen text as context. Selection-only mode works without it.'],
   ['Choose a model',()=> 'Margin can use Apple Intelligence or an installed local Ollama model. Enable Apple Intelligence in System Settings if needed.'],
-  ['Window size',()=> 'Choose a default width and height for new Margin windows, or leave it untouched for compact automatic sizing.'],
+  ['Window size',()=> 'Choose a comfortable size for new Margin windows.'],
   ['Try it',()=>`Select text in another app, then press ${chord(bindings.toggle)}. Ask a question to start a note.`]
 ]
 function drawOnboarding(){
@@ -1292,23 +1311,47 @@ async function openOnboarding(){
   onboardTimer=setInterval(refreshOnboarding,1000)
 }
 $('#openOnboarding').onclick=openOnboarding
-$('#onboardBack').onclick=()=>{onboardStep--;drawOnboarding()}
-$('#onboardNext').onclick=()=>{if(onboardStep===onboardSteps.length-1){localStorage.setItem('marginOnboardingDone','yes');onboarding.close()}else{onboardStep++;drawOnboarding()}}
+$('#onboardBack').onclick=()=>{onboardStep--;drawOnboarding();if(onboardStep===4)chooseWindowSize()}
+$('#onboardNext').onclick=()=>{if(onboardStep===onboardSteps.length-1){localStorage.setItem('marginOnboardingDone','yes');onboarding.close()}else{onboardStep++;drawOnboarding();if(onboardStep===4)chooseWindowSize()}}
 $('#onboardSkip').onclick=()=>{localStorage.setItem('marginOnboardingDone','yes');onboarding.close()}
 $('#onboardAction').onclick=()=>call(onboardStep===1?'access':'recording')
 onboarding.onclose=async()=>{clearInterval(onboardTimer);await call('settings','close');sizePanel();input.focus()}
 
-async function updateWindowSize(payload){
-  try{
-    const updated=await call('windowSize',typeof payload==='string'?payload:JSON.stringify(payload))
-    applyPreferences(updated)
-    if(onboarding.open){onboardPrefs=updated;drawOnboarding()}
-  }catch(err){$('#prefError').textContent=err.message||String(err)}
+const sizePicker=$('#sizePicker')
+const sampleHeader=$('header').cloneNode(true)
+sampleHeader.inert=true
+for(const item of sampleHeader.querySelectorAll('[id]'))item.removeAttribute('id')
+$('.sizeSample').prepend(sampleHeader)
+let sizePickerBusy=false, sizePickerFromSetup=false
+iconLabel($('#sampleBranch'),'branch','Branch')
+iconLabel($('#sampleFloat'),'float','Float')
+function sizePickerReadout(){$('#sizeReadout').textContent=`${innerWidth} × ${innerHeight} pt`}
+window.addEventListener('resize',()=>{if(sizePicker.open)sizePickerReadout()})
+async function chooseWindowSize(){
+  if(sizePicker.open||sizePickerBusy)return
+  sizePickerFromSetup=onboarding.open&&onboardStep===4
+  sizePicker.showModal();sizePickerReadout();sizePickerBusy=true
+  try{await call('sizePicker','open');sizePickerReadout()}
+  catch(e){sizePicker.close();$('#prefError').textContent=e.message||String(e);if(onboarding.open)$('#onboardStatus').textContent=e.message||String(e)}
+  finally{sizePickerBusy=false}
 }
-$('#winWidth').onchange=$('#winHeight').onchange=()=>updateWindowSize({width:Number($('#winWidth').value)||298,height:Number($('#winHeight').value)||452})
-$('#onboardWidth').onchange=$('#onboardHeight').onchange=()=>updateWindowSize({width:Number($('#onboardWidth').value)||298,height:Number($('#onboardHeight').value)||452})
-$('#useCurrentSize').onclick=()=>updateWindowSize('current')
-$('#resetSize').onclick=$('#onboardSizeReset').onclick=()=>updateWindowSize('reset')
+async function finishSizePicker(action){
+  if(!sizePicker.open||sizePickerBusy||!['done','cancel'].includes(action))return
+  sizePickerBusy=true
+  try{
+    const updated=await call('sizePicker',action)
+    applyPreferences(updated)
+    if(onboarding.open)onboardPrefs=updated
+    sizePicker.close()
+    if(action==='done'&&sizePickerFromSetup&&onboarding.open&&onboardStep===4){onboardStep++;drawOnboarding()}
+  }catch(e){if(onboarding.open)$('#onboardStatus').textContent=e.message||String(e);else $('#prefError').textContent=e.message||String(e)}
+  finally{sizePickerBusy=false}
+}
+sizePicker.oncancel=e=>{e.preventDefault();finishSizePicker('cancel')}
+$('#chooseSize').onclick=$('#onboardChooseSize').onclick=chooseWindowSize
+$('#sizeDone').onclick=()=>finishSizePicker('done')
+$('#sizeCancel').onclick=()=>finishSizePicker('cancel')
+$('#sizeReset').onclick=async()=>{if(sizePickerBusy)return;sizePickerBusy=true;try{await call('sizePicker','reset');sizePickerReadout()}catch(e){$('#sizeReadout').textContent=e.message||String(e)}finally{sizePickerBusy=false}}
 const glassInputs={active:$('#glassActive'),inactive:$('#glassInactive')}
 function glassLabels(){
   $('#glassActiveOut').textContent=Math.round(glassInputs.active.value*100)+'%'
@@ -1455,6 +1498,7 @@ $('#quit').onclick=()=>call('quit')
 document.onkeydown=e=>{
   const flags=+e.metaKey+2*e.altKey+4*e.ctrlKey+8*e.shiftKey
   const key=e.code.replace(/^(Key|Digit)/,'')
+  if(sizePicker.open)return
   if(prefs.open){
     if(!recording)return
     e.preventDefault()

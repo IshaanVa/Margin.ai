@@ -435,7 +435,47 @@ class Panel: NSPanel {
     var shortcut: ((String) -> Void)?
     var onClose: (() -> Void)?
     var settingsFrame: CGRect?
-    var resizedInSettings = false
+    // Temporarily use the actual floating window for the sample, preserving the
+    // note and Settings frames separately. Only Done commits the measured size.
+    struct Picker {
+        let frame, area: CGRect
+        let minimum, maximum: CGSize
+        let manual, resized: Bool
+        var automatic: CGSize?
+    }
+    var picker: Picker?
+    func previewSize(reset: Bool) {
+        guard let screen = screen ?? NSScreen.main else { return }
+        if picker == nil {
+            picker = Picker(frame: frame, area: TestCorner.enabled ? TestCorner.box : screen.visibleFrame.insetBy(dx: 10, dy: 10),
+                            minimum: minSize, maximum: maxSize, manual: manual, resized: resized)
+        }
+        guard let area = picker?.area else { return }
+        let saved = reset ? nil : WindowSize.load()
+        let size = saved?.cgSize ?? CGSize(width: WindowSize.defaultWidth, height: WindowSize.defaultNoteHeight)
+        minSize = CGSize(width: WindowSize.widthRange.lowerBound, height: WindowSize.heightRange.lowerBound)
+        maxSize = CGSize(width: min(area.width, CGFloat(WindowSize.widthRange.upperBound)),
+                         height: min(area.height, CGFloat(WindowSize.heightRange.upperBound)))
+        setFrame(PickerGeometry.initial(size, in: area), display: true)
+        picker?.automatic = reset ? frame.size : nil
+    }
+    func endPreview(save: Bool) {
+        guard let previous = picker else { return }
+        if save {
+            if previous.automatic == frame.size { WindowSize.reset() }
+            else { WindowSize(width: Int(frame.width.rounded()), height: Int(frame.height.rounded())).save() }
+        }
+        picker = nil
+        minSize = previous.minimum
+        maxSize = previous.maximum
+        manual = previous.manual
+        resized = previous.resized
+        setFrame(previous.frame, display: true)
+    }
+    private func bounded(_ rect: CGRect) -> CGRect {
+        let frame = picker.map { PickerGeometry.fit(rect, in: $0.area) } ?? rect
+        return TestCorner.enabled ? TestCorner.fit(frame) : frame
+    }
     override func performKeyEquivalent(with event:NSEvent) -> Bool {
         if settingsFrame == nil, let (command,_) = Commands.shared.bindings.first(where: { $0.key != "toggle" && $0.value.matches(event) }) {
             shortcut?(command)
@@ -448,14 +488,14 @@ class Panel: NSPanel {
         if let onClose { onClose() } else { orderOut(nil) }
     }
     override func setFrame(_ frameRect: NSRect, display flag: Bool) {
-        super.setFrame(TestCorner.enabled ? TestCorner.fit(frameRect) : frameRect, display: flag)
+        super.setFrame(bounded(frameRect), display: flag)
     }
     override func setFrame(_ frameRect: NSRect, display flag: Bool, animate: Bool) {
-        super.setFrame(TestCorner.enabled ? TestCorner.fit(frameRect) : frameRect, display: flag, animate: animate)
+        super.setFrame(bounded(frameRect), display: flag, animate: animate)
     }
     override func setFrameOrigin(_ point: NSPoint) {
-        guard TestCorner.enabled else { return super.setFrameOrigin(point) }
-        super.setFrame(TestCorner.fit(CGRect(origin: point, size: frame.size)), display: true)
+        guard TestCorner.enabled || picker != nil else { return super.setFrameOrigin(point) }
+        setFrame(CGRect(origin: point, size: frame.size), display: true)
     }
     var canvas = false
     var manual = false
@@ -476,7 +516,6 @@ class Panel: NSPanel {
             if event.type == .leftMouseDragged {
                 manual = true
                 resized = true
-                if settingsFrame != nil { resizedInSettings = true }
                 var next = initial
                 next.size.width = max(minSize.width,initial.width+point.x-origin.x)
                 next.size.height = max(minSize.height,initial.height+origin.y-point.y)
@@ -874,6 +913,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
 
     @objc func closeWindow() {
         guard let target = ([self] + Self.children).first(where: { $0.panel.isKeyWindow }) else { return }
+        if target.panel.picker != nil { target.evalJS("finishSizePicker('cancel')"); return }
         target.evalJS("document.getElementById('hide').click()")
     }
 
@@ -960,10 +1000,6 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                 "windowCustom":windowSize != nil,
                 "windowWidth":windowSize?.width ?? WindowSize.defaultWidth,
                 "windowHeight":windowSize?.height ?? WindowSize.defaultNoteHeight,
-                "windowMinWidth":WindowSize.widthRange.lowerBound,
-                "windowMaxWidth":WindowSize.widthRange.upperBound,
-                "windowMinHeight":WindowSize.heightRange.lowerBound,
-                "windowMaxHeight":WindowSize.heightRange.upperBound,
                 "accessPane":ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
                     ? "Device Control and Data Access" : "Accessibility"].merging(Dreaming.shared.preferences) { a, _ in a }
                     .merging(GlassOpacity.preferences) { a, _ in a }
@@ -995,6 +1031,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
             self?.callJS("runCommand(command)",arguments:["command":command])
         }
         panel.onClose = { [weak self] in
+            if self?.panel.picker != nil { self?.evalJS("finishSizePicker('cancel')"); return }
             self?.closePane()
         }
         panel.title = "Margin Anywhere"
@@ -1011,7 +1048,6 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         NotificationCenter.default.addObserver(forName: NSWindow.willStartLiveResizeNotification, object: panel, queue: .main) { [weak self] _ in
             self?.panel.manual = true
             self?.panel.resized = true
-            if self?.panel.settingsFrame != nil { self?.panel.resizedInSettings = true }
         }
         NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: panel, queue: .main) { [weak self] _ in
             self?.previewInactive = false
@@ -1067,6 +1103,11 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
     // A spare whose page process died is dropped; a pane in use reloads its page.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         ready = false
+        panel.endPreview(save: false)
+        if let old = panel.settingsFrame {
+            panel.settingsFrame = nil
+            panel.setFrame(old, display: true)
+        }
         if Self.spares.contains(where: { $0 === self }) {
             crashed = true
             if let done = onLoaded { onLoaded = nil; done() }
@@ -1425,7 +1466,6 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                 if text == "open", panel.settingsFrame == nil, let screen = panel.screen {
                     let old = panel.frame
                     panel.settingsFrame = old
-                    panel.resizedInSettings = false
                     let area = screen.visibleFrame.insetBy(dx:10,dy:10)
                     var frame = old
                     frame.size = CGSize(width:min(area.width,max(old.width,460)),height:min(area.height,max(old.height,560)))
@@ -1434,50 +1474,17 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                     panel.setFrame(frame,display:true)
                 } else if text == "close", let old = panel.settingsFrame {
                     panel.settingsFrame = nil
-                    panel.resizedInSettings = false
                     panel.setFrame(old,display:true)
                 }
-            case "windowSize":
-                func updateStoredSettingsFrame(_ target: CGSize?) {
-                    guard !expanded, let old = panel.settingsFrame,
-                          let area = (panel.screen ?? display ?? NSScreen.main)?.visibleFrame.insetBy(dx: 10, dy: 10) else { return }
-                    var next = old
-                    let w = min(area.width, target?.width ?? CGFloat(WindowSize.defaultWidth))
-                    let h = min(area.height, target?.height ?? height)
-                    next.size = CGSize(width: w, height: h)
-                    next.origin.x = min(area.maxX - w, max(area.minX, old.midX - w / 2))
-                    next.origin.y = min(area.maxY - h, max(area.minY, old.maxY - h))
-                    panel.settingsFrame = next
-                    panel.resized = false
-                    panel.resizedInSettings = false
+            case "sizePicker":
+                guard panel.settingsFrame != nil else { throw failure("Open setup or Settings first.") }
+                switch text {
+                case "open", "reset": panel.previewSize(reset: text == "reset")
+                case "done", "cancel":
+                    panel.endPreview(save: text == "done")
+                    if text == "done" { publishPreferences() }
+                default: throw failure("Invalid size picker action.")
                 }
-                if text == "reset" {
-                    WindowSize.reset()
-                    height = context["quote"]?.isEmpty == false ? 312 : 228
-                    updateStoredSettingsFrame(nil)
-                } else if text == "current" {
-                    let base: CGSize
-                    if let saved = panel.settingsFrame, !panel.resizedInSettings {
-                        base = expanded ? (compactFrame?.size ?? saved.size) : saved.size
-                    } else {
-                        base = panel.frame.size
-                    }
-                    let next = WindowSize(width: Int(round(base.width)), height: Int(round(base.height)))
-                    next.save()
-                    height = CGFloat(next.height)
-                    updateStoredSettingsFrame(next.cgSize)
-                } else if let raw = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] {
-                    let current = WindowSize.load()
-                    let w = (raw["width"] as? NSNumber)?.intValue ?? current?.width ?? WindowSize.defaultWidth
-                    let h = (raw["height"] as? NSNumber)?.intValue ?? current?.height ?? WindowSize.defaultNoteHeight
-                    let next = WindowSize(width: w, height: h)
-                    next.save()
-                    height = CGFloat(next.height)
-                    updateStoredSettingsFrame(next.cgSize)
-                } else {
-                    throw failure("Invalid window size.")
-                }
-                publishPreferences()
                 respond(try preferences(), nil)
                 return
             case "reveal":
