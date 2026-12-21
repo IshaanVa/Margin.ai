@@ -1,7 +1,7 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
 <title>Margin Anywhere</title>
 <style>
 *{box-sizing:border-box}
@@ -26,7 +26,10 @@ b{font:italic var(--t-mark) var(--f-serif);letter-spacing:-1px;color:var(--wine)
 .push{margin-left:auto}
 #hide,#fresh{font-size:20px;line-height:18px}
 nav{position:absolute;right:12px;top:49px;z-index:5;background:var(--surface);backdrop-filter:blur(18px);border:1px solid var(--line);border-radius:14px;padding:5px;box-shadow:0 8px 26px #2010221a}
-nav button{display:block;text-align:left;width:100%;padding:6px 10px}
+nav button{display:flex;align-items:center;gap:7px;text-align:left;width:100%;padding:5px 12px 5px 8px}
+nav button::before{content:'';flex:none;width:20px;height:20px;background:currentColor;opacity:.85;-webkit-mask:var(--sym) center/20px 20px no-repeat;mask:var(--sym) center/20px 20px no-repeat}
+nav button:not([style*="--sym"])::before{visibility:hidden}
+nav #remove{color:var(--wine)}
 main{flex:1;min-height:0;overflow:auto;padding:0 15px;overscroll-behavior:none;position:relative}
 main.canvas{overflow:hidden;padding:0;cursor:grab;background:radial-gradient(color-mix(in srgb,var(--sub) 32%,transparent) .8px,transparent 1px) 0 0/18px 18px;border-block:1px solid var(--line);touch-action:none}
 small,select{font-size:var(--t-small);color:var(--sub)}
@@ -1321,6 +1324,11 @@ $('#mAdd').onclick=async()=>{
   }catch(e){modelStatus(plainError(e),'error')}
 }
 $('#defaultModel').onchange=async e=>{try{await call('modelDefault',e.target.value);if(modelInfo)modelInfo.default=e.target.value}catch(err){error(err)}}
+// SF Symbols beside each "…" menu item, drawn natively and tinted with the text colour.
+const MENU_SYMBOLS={config:'gearshape',paste:'doc.on.clipboard',bubble:'text.cursor',remove:'trash',quit:'power'}
+call('symbols',JSON.stringify(Object.values(MENU_SYMBOLS))).then(masks=>{
+  for(const [id,name] of Object.entries(MENU_SYMBOLS))if(masks?.[name])$('#'+id).style.setProperty('--sym',`url("${masks[name]}")`)
+}).catch(()=>{})
 $('#branchSurface').onchange=async e=>{try{await call('branchSurface',e.target.value)}catch(err){error(err);applyPreferences(await call('preferences'))}}
 $('#showBubble').onchange=async e=>{bubble=e.target.checked;bubbleLabel();try{await call('bubble',bubble?'on':'off')}catch(err){error(err);applyPreferences(await call('preferences'))}}
 $('#bubbleWindow').onchange=async e=>{try{await call('bubbleContext',e.target.checked?'on':'off')}catch(err){error(err);applyPreferences(await call('preferences'))}}

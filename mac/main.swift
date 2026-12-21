@@ -363,6 +363,21 @@ func answer(_ prompt: String) async throws -> String {
     return try await session.respond(to: prompt).content
 }
 
+func symbolMask(_ name: String) -> String? {
+    let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+    guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config),
+          let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 40, bitsPerSample: 8, samplesPerPixel: 4,
+                                     hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+    rep.size = NSSize(width: 20, height: 20)
+    NSGraphicsContext.saveGraphicsState()
+    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+    let size = symbol.size
+    symbol.draw(in: NSRect(x: (20 - size.width) / 2, y: (20 - size.height) / 2, width: size.width, height: size.height))
+    NSGraphicsContext.restoreGraphicsState()
+    guard let png = rep.representation(using: .png, properties: [:]) else { return nil }
+    return "data:image/png;base64," + png.base64EncodedString()
+}
+
 // Test mode: launched with --margin-test-corner, every Margin pane, note, canvas and
 // bubble stays in a 480 x 360 pt box at the bottom right of the main display's visible
 // frame, whatever the cursor or saved sizes say. Off in any normal launch. Nothing is saved.
@@ -1586,6 +1601,12 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
             case "occupied": occupied = text == "yes"
             case "models":
                 Task { @MainActor in respond(await LocalModels.installed(),nil) }
+                return
+            case "symbols":
+                // SF Symbols for the page, as alpha masks. Each is drawn at one point size and
+                // weight, centred on the same 20 pt canvas, so the icons match in weight and size.
+                guard let names = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String] else { throw failure("Invalid symbols.") }
+                respond(Dictionary(uniqueKeysWithValues: names.prefix(40).compactMap { name in symbolMask(name).map { (name, $0) } }), nil)
                 return
             case "modelList":
                 Task { @MainActor in respond(await Self.modelList(), nil) }
