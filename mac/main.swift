@@ -41,6 +41,29 @@ struct WindowSize: Equatable {
     }
 }
 
+// How solid the glass looks, as the alpha of a neutral tint over .regular glass.
+// The range keeps text readable at the low end and the glass edge visible at the top.
+enum GlassOpacity {
+    static let range = 0.10...0.92
+    static let defaultActive = 0.58
+    static let defaultInactive = 0.52
+    static let activeKey = "glassActiveOpacity"
+    static let inactiveKey = "glassInactiveOpacity"
+
+    static func clamp(_ value: Double) -> Double { min(range.upperBound, max(range.lowerBound, value)) }
+    static func stored(_ key: String, _ fallback: Double) -> Double {
+        UserDefaults.standard.object(forKey: key) == nil ? fallback : clamp(UserDefaults.standard.double(forKey: key))
+    }
+    static var active: Double { stored(activeKey, defaultActive) }
+    static var inactive: Double { stored(inactiveKey, defaultInactive) }
+    static var preferences: [String: Any] {
+        ["glassActive": active, "glassInactive": inactive,
+         "glassDefaultActive": defaultActive, "glassDefaultInactive": defaultInactive,
+         "glassMin": range.lowerBound, "glassMax": range.upperBound,
+         "glassCustom": UserDefaults.standard.object(forKey: activeKey) != nil || UserDefaults.standard.object(forKey: inactiveKey) != nil]
+    }
+}
+
 // All frames here use AppKit points, including displays left of the main display.
 func placement(_ screen: CGRect, _ window: CGRect?, canvas: Bool, defaultSize: CGSize? = nil) -> CGRect {
     let area = screen.insetBy(dx: 12, dy: 12)
@@ -452,20 +475,26 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
     var answerID = ""
     var working = false
     var glass: NSGlassEffectView?
+    // Set while the inactive slider is dragged, so this pane previews the inactive look.
+    var previewInactive = false
     func updateGlassAppearance() {
         guard let glass else { return }
-        let active = panel.isKeyWindow
-        glass.style = active ? .regular : .clear
+        let active = panel.isKeyWindow && !previewInactive
+        let alpha = CGFloat(active ? GlassOpacity.active : GlassOpacity.inactive)
+        glass.style = .regular
         glass.tintColor = NSColor(name: nil) { appearance in
             let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            if dark {
-                return active ? NSColor(white: 1.0, alpha: 0.03) : NSColor(white: 0.12, alpha: 0.36)
-            }
-            return active ? NSColor(white: 1.0, alpha: 0.04) : NSColor(white: 0.92, alpha: 0.48)
+            // Inactive panes use a slightly darker base, so they read a touch dimmer.
+            if dark { return NSColor(white: active ? 0.15 : 0.11, alpha: alpha) }
+            return NSColor(white: active ? 0.98 : 0.93, alpha: alpha)
         }
         let dark = panel.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         glass.layer?.borderWidth = 0.5
         glass.layer?.borderColor = (dark ? NSColor(white: 1.0, alpha: 0.12) : NSColor(white: 0.0, alpha: 0.06)).cgColor
+    }
+    static func updateAllGlass() {
+        guard let root = NSApp.delegate as? Companion else { return }
+        for pane in [root] + children + [spare].compactMap({ $0 }) { pane.updateGlassAppearance() }
     }
     func evalJS(_ script: String) {
         if Thread.isMainThread { view?.evaluateJavaScript(script) }
@@ -854,6 +883,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                 "windowMaxHeight":WindowSize.heightRange.upperBound,
                 "accessPane":ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
                     ? "Device Control and Data Access" : "Accessibility"].merging(Dreaming.shared.preferences) { a, _ in a }
+                    .merging(GlassOpacity.preferences) { a, _ in a }
     }
 
     func publishPreferences() {
@@ -891,6 +921,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
             if self?.panel.settingsFrame != nil { self?.panel.resizedInSettings = true }
         }
         NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: panel, queue: .main) { [weak self] _ in
+            self?.previewInactive = false
             self?.updateGlassAppearance()
         }
         NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
@@ -1349,6 +1380,30 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                 publishPreferences()
             case "bubble":
                 setBubbles(text != "off")
+            case "glassOpacity":
+                var settled = true
+                if text == "reset" {
+                    UserDefaults.standard.removeObject(forKey: GlassOpacity.activeKey)
+                    UserDefaults.standard.removeObject(forKey: GlassOpacity.inactiveKey)
+                    previewInactive = false
+                } else {
+                    guard let payload = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
+                        throw failure("Invalid opacity payload.")
+                    }
+                    if let value = payload["active"] as? Double {
+                        UserDefaults.standard.set(GlassOpacity.clamp(value), forKey: GlassOpacity.activeKey)
+                    }
+                    if let value = payload["inactive"] as? Double {
+                        UserDefaults.standard.set(GlassOpacity.clamp(value), forKey: GlassOpacity.inactiveKey)
+                    }
+                    previewInactive = payload["preview"] as? Bool ?? false
+                    settled = payload["final"] as? Bool ?? false
+                }
+                Self.updateAllGlass()
+                // Sync other panes' Settings once a drag ends, not on every step.
+                if settled { publishPreferences() }
+                respond(try preferences(), nil)
+                return
             case "branchSurface":
                 let next = text == "screen" ? "screen" : "canvas"
                 UserDefaults.standard.set(next, forKey: "branchSurface")
