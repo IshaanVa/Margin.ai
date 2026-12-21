@@ -146,6 +146,15 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 #onboarding .row{justify-content:space-between;gap:8px} #onboarding button{padding:7px 10px;background:var(--bg);color:var(--wine)}
 #onboarding .progress{font-size:11px;color:var(--sub)} #onboarding [hidden]{display:none!important}
 #attach{font-size:12px;padding:3px 10px;color:var(--wine)}
+/* Branch and Float icons: same 1.7 stroke on a 24 grid as the header icons, drawn in currentColor. */
+.branchRow button{display:inline-flex;align-items:center;gap:5px}
+.ico{position:static;flex:none;width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.branchAlt .ico{width:14px;height:14px}
+@media(prefers-reduced-motion:no-preference){
+ .ico{transition:transform var(--d-fast) var(--e-out)}
+ .branchRow button:hover .ico-float{transform:translateY(-1.5px) rotate(-4deg)}
+ .branchRow button:hover .ico-branch{transform:rotate(-5deg)}
+}
 </style>
 <header><button id="historyBtn" title="History" aria-label="History"><b>Margin</b></button>
 <button id="searchBtn" class="push" title="Search notes (⌘K)" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>
@@ -373,16 +382,31 @@ function branch(item,selection,targetMode=branchSurface){
   quote=selection
   render()
 }
+// Branch: a sprig with two leaves. Float: a balloon on a wavy string.
+const ICONS={
+  branch:'<path d="M4.5 20.5C9.5 16.4 14.4 11.2 19.5 4.5"/><path d="M9.3 15.9C6.7 14.9 5.6 12.3 6 9.6c2.7.8 3.9 3.4 3.3 6.3Z"/><path d="M14.5 10.4c2.4-.7 5 .5 6 2.9-2.6.7-5-.5-6-2.9Z"/>',
+  float:'<path d="M12 3.2c-3.4 0-5.8 2.6-5.8 5.9 0 3.6 2.9 6.4 5.8 6.9 2.9-.5 5.8-3.3 5.8-6.9 0-3.3-2.4-5.9-5.8-5.9Z"/><path d="m11 17.2 1-1.2 1 1.2Z"/><path d="M12 17.2c-1.3 1.2 1.3 2.3 0 4"/><path d="M9.1 8.1c.3-1.1 1.1-1.9 2.1-2.2"/>',
+  canvas:'<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><rect x="6.8" y="8" width="4.4" height="3.4" rx="1"/><rect x="12.8" y="12.6" width="4.4" height="3.4" rx="1"/><path d="M11.2 9.7h1.6c.6 0 1 .4 1 1v1.9"/>'
+}
+function iconLabel(button,name,text){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+  svg.setAttribute('viewBox','0 0 24 24')
+  svg.setAttribute('aria-hidden','true')
+  svg.setAttribute('class','ico ico-'+name)
+  svg.innerHTML=ICONS[name]
+  button.replaceChildren(svg,document.createTextNode(text))
+  return button
+}
 function makeCard(item){
   const card=el('article','','')
   card.dataset.id=item.id
   if(parentNote===item) card.classList.add('active')
   card.append(el('small',item.parent?'Note '+item.id:current?.branchOf?.question?'Branch · '+current.branchOf.question:current.app||'Margin note'))
   if(item.quote) card.append(el('blockquote',item.quote))
-  const body=el('p',item.answer), btn=el('button','↳  Branch')
+  const body=el('p',item.answer), btn=iconLabel(el('button'),'branch','Branch')
   const useScreen=!wide&&branchSurface==='screen'
   const altMode=useScreen?'canvas':'screen'
-  const altBtn=el('button',useScreen?'⊞  Canvas':'↗  Float','branchAlt')
+  const altBtn=iconLabel(el('button','','branchAlt'),useScreen?'canvas':'float',useScreen?'Canvas':'Float')
   btn.title=useScreen?'Branch as a linked floating note · Option-click for canvas window':'Branch in canvas window · Option-click to float on screen'
   altBtn.title=useScreen?'Open this branch in a canvas window':'Open this branch as a linked floating note on screen'
   let selected=''
@@ -401,7 +425,7 @@ function makeCard(item){
       pick.onclick=ev=>branch(item,selected,ev.altKey?altMode:(useScreen?'screen':'canvas'))
       pick.hidden=false
     }
-    btn.textContent=selected?'↳  Branch from selection':'↳  Branch'
+    iconLabel(btn,'branch',selected?'Branch from selection':'Branch')
   }
   btn.onclick=ev=>branch(item,selected,ev.altKey?altMode:(useScreen?'screen':'canvas'))
   altBtn.onclick=()=>branch(item,selected,altMode)
