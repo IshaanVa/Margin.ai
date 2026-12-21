@@ -41,8 +41,8 @@ struct WindowSize: Equatable {
     }
 }
 
-// How solid the glass looks, as the alpha of a neutral tint over .regular glass.
-// The range keeps text readable at the low end and the glass edge visible at the top.
+// How solid a pane looks: the alpha of a theme-coloured fill inside the glass.
+// The range keeps text readable at the low end and some glass showing at the top.
 enum GlassOpacity {
     static let range = 0.10...0.92
     static let defaultActive = 0.58
@@ -477,20 +477,28 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
     var glass: NSGlassEffectView?
     // Set while the inactive slider is dragged, so this pane previews the inactive look.
     var previewInactive = false
+    // NSGlassEffectView's tint is not an opacity control: on a key window it mostly darkens,
+    // and a non-key window barely shows it. So the glass keeps a constant faint tint, and the
+    // opacity sliders set a fill of the theme background painted by the page itself, the
+    // glass's own content view. Text sits above that fill, so it never fades.
+    var fill: Double = GlassOpacity.defaultActive
     func updateGlassAppearance() {
         guard let glass else { return }
         let active = panel.isKeyWindow && !previewInactive
-        let alpha = CGFloat(active ? GlassOpacity.active : GlassOpacity.inactive)
         glass.style = .regular
         glass.tintColor = NSColor(name: nil) { appearance in
-            let dark = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            // Inactive panes use a slightly darker base, so they read a touch dimmer.
-            if dark { return NSColor(white: active ? 0.15 : 0.11, alpha: alpha) }
-            return NSColor(white: active ? 0.98 : 0.93, alpha: alpha)
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(white: 1.0, alpha: 0.03) : NSColor(white: 1.0, alpha: 0.04)
         }
         let dark = panel.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
         glass.layer?.borderWidth = 0.5
         glass.layer?.borderColor = (dark ? NSColor(white: 1.0, alpha: 0.12) : NSColor(white: 0.0, alpha: 0.06)).cgColor
+        fill = active ? GlassOpacity.active : GlassOpacity.inactive
+        applyFill()
+    }
+    func applyFill() {
+        guard ready else { return }
+        evalJS("document.documentElement.style.setProperty('--pane-fill','\(fill)')")
     }
     static func updateAllGlass() {
         guard let root = NSApp.delegate as? Companion else { return }
@@ -971,6 +979,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         ready = true
+        applyFill()
         if summoned { deliver() } else { evalJS("warm()") }
         if openSettingsWhenReady { openSettingsWhenReady = false; evalJS("preferences()") }
     }

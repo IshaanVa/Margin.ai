@@ -13,7 +13,8 @@
   --f-serif:Georgia,serif;--f-mono:ui-monospace,SFMono-Regular,Menlo,monospace;
   font:var(--t-body) -apple-system,sans-serif}
 @media(prefers-color-scheme:dark){:root{--wine:#f29fb6;--wine-hover:#ffc6d6;--wine-vivid:#ff7fa3;--bg:#242326;--ink:#f6f4f5;--sub:#b1aeb3;--card:#303034ad;--surface:#2a2a2eeb;--line:#ffffff1a}}
-html,body{background:transparent}
+html{background:color-mix(in srgb,var(--bg) calc(var(--pane-fill,.58)*100%),transparent)}
+body{background:transparent}
 body{margin:0;display:flex;flex-direction:column;height:100vh;color:var(--ink);overflow:hidden;border-radius:22px}
 button,textarea,select{border:none;font:inherit;background:none;color:inherit}
 button,select{cursor:pointer;border-radius:9px;font-size:var(--t-control);font-weight:var(--w-medium);padding:7px 9px}
