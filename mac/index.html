@@ -191,7 +191,9 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 #prefs input[type=range]{display:block;width:100%;margin:4px 0 0;accent-color:var(--wine);cursor:pointer}
 #keys button{min-width:57px}
 #sizePicker{position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:var(--bg);color:var(--ink);overflow:auto}
-#sizePicker::backdrop{background:transparent}
+body.sizing>:not(#sizePicker){display:none!important}
+body.sizing #sizePicker{background:transparent;backdrop-filter:none;box-shadow:none}
+#sizePicker::backdrop{background:transparent;backdrop-filter:none}
 .sizePickerInner{height:100%;display:flex;flex-direction:column}
 .sizeSample{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto}
 .sizeSample header button:first-child{width:auto;padding-inline:0}
@@ -216,6 +218,8 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 @media(max-width:275px){.sizePickerControls,.sizePickerTop{padding-inline:8px}.sizePickerControls button,#sizeDone{padding-inline:4px}.sizePickerTop small{font-size:var(--t-micro)}}
 @media(max-height:340px){.sizeSample p{margin:3px 0}.sizeSample h2{margin:2px 0}.sizeSample textarea{height:26px}}
 #onboarding{width:min(370px,calc(100vw - 18px));overflow:auto;padding:18px;max-height:calc(100vh - 16px)}
+#onboardSizeNote{white-space:pre-line}
+#onboardSize .row{flex-direction:column;align-items:flex-start}
 #onboarding h2{margin:8px 0} #onboarding p{font-size:var(--t-control);line-height:var(--lh-body);color:var(--sub)}
 #onboarding .row{justify-content:space-between;gap:8px} #onboarding button{padding:7px 10px;background:var(--bg);color:var(--wine)}
 #onboarding .progress{font-size:var(--t-caption);color:var(--sub)} #onboarding [hidden]{display:none!important}
@@ -1253,7 +1257,7 @@ function applyPreferences(p){
   if(typeof p.windowWidth==='number'&&typeof p.windowHeight==='number'){
     const label=`Empty: ${p.windowWidth} × ${p.windowHeight} pt · With response: ${p.responseWidth} × ${p.responseHeight} pt`
     $('#winSizeNote').textContent=label
-    $('#onboardSizeNote').textContent=label
+    $('#onboardSizeNote').textContent=label.replace(' · ','\n').replaceAll(' pt','')
   }
   if(typeof p.dreaming==='boolean'){
     $('#dreaming').checked=p.dreaming
@@ -1349,7 +1353,7 @@ async function openOnboarding(){
   onboardTimer=setInterval(refreshOnboarding,1000)
 }
 $('#openOnboarding').onclick=openOnboarding
-$('#onboardBack').onclick=()=>{onboardStep--;drawOnboarding();if(onboardStep===4)chooseWindowSize()}
+$('#onboardBack').onclick=()=>{if(onboardStep===4)call('dismissPicker');onboardStep--;drawOnboarding();if(onboardStep===4)chooseWindowSize()}
 $('#onboardNext').onclick=()=>{if(onboardStep===onboardSteps.length-1){localStorage.setItem('marginOnboardingDone','yes');onboarding.close()}else{onboardStep++;drawOnboarding();if(onboardStep===4)chooseWindowSize()}}
 $('#onboardSkip').onclick=()=>{localStorage.setItem('marginOnboardingDone','yes');onboarding.close()}
 $('#onboardAction').onclick=()=>call(onboardStep===1?'access':'recording')
@@ -1360,7 +1364,7 @@ const sampleHeader=$('header').cloneNode(true)
 sampleHeader.inert=true
 for(const item of sampleHeader.querySelectorAll('[id]'))item.removeAttribute('id')
 $('.sizeSample').prepend(sampleHeader)
-let sizePickerBusy=false, sizePickerFromSetup=false
+let sizePickerBusy=false
 $('#sizeAnswerBody').append(md('Water **expands** as it freezes.\n\nThat makes ice less dense than water.'))
 $('#sizeAnswerTools').append(answerTools({answer:'Water **expands** as it freezes.'}))
 function showSizeState(state){$('#sizeAnswer').hidden=state!=='response';$('#sizeEmpty').setAttribute('aria-pressed',state==='empty');$('#sizeResponse').setAttribute('aria-pressed',state==='response')}
@@ -1372,27 +1376,23 @@ iconLabel($('#sampleFloat'),'float','Float')
 function sizePickerReadout(){$('#sizeReadout').textContent=`${innerWidth} × ${innerHeight} pt`}
 window.addEventListener('resize',()=>{if(sizePicker.open)sizePickerReadout()})
 async function chooseWindowSize(){
-  if(sizePicker.open||sizePickerBusy)return
-  sizePickerFromSetup=onboarding.open&&onboardStep===4
-  const openedPrefs=!prefs.open&&!onboarding.open
-  if(openedPrefs)await call('settings','open')
-  showSizeState('empty');sizePicker.showModal();sizePickerReadout();sizePickerBusy=true
-  try{await call('sizePicker','open');sizePickerReadout()}
-  catch(e){sizePicker.close();$('#prefError').textContent=e.message||String(e);if(onboarding.open)$('#onboardStatus').textContent=e.message||String(e);if(openedPrefs)await call('settings','close')}
+  if(sizePickerBusy||sizePicker.open)return
+  sizePickerBusy=true
+  try{await call('sizePicker','open')}
+  catch(e){$('#prefError').textContent=e.message||String(e)}
   finally{sizePickerBusy=false}
 }
-async function finishSizePicker(action){
-  if(!sizePicker.open||sizePickerBusy||!['done','cancel'].includes(action))return
-  sizePickerBusy=true
-  try{
-    const updated=await call('sizePicker',action)
-    applyPreferences(updated)
-    if(onboarding.open)onboardPrefs=updated
-    sizePicker.close()
-    if(!prefs.open&&!onboarding.open)await call("settings","close")
-    if(action==='done'&&sizePickerFromSetup&&onboarding.open&&onboardStep===4){onboardStep++;drawOnboarding()}
-  }catch(e){if(onboarding.open)$('#onboardStatus').textContent=e.message||String(e);else $('#prefError').textContent=e.message||String(e)}
-  finally{sizePickerBusy=false}
+function showSizePreview(){
+  document.body.classList.add('sizing')
+  showSizeState('empty')
+  sizePicker.showModal()
+  sizePickerReadout()
+}
+function sizePreviewFinished(saved){
+  if(saved&&onboarding.open&&onboardStep===4){onboardStep++;drawOnboarding()}
+}
+function finishSizePicker(action){
+  if(sizePicker.open&&!sizePickerBusy)call('sizePicker',action).catch(()=>{})
 }
 sizePicker.oncancel=e=>{e.preventDefault();finishSizePicker('cancel')}
 $('#chooseSize').onclick=$('#onboardChooseSize').onclick=chooseWindowSize

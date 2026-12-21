@@ -294,14 +294,15 @@ final class LinkOverlay {
     }
 
     private func overlay(for screen: NSScreen) -> (window: BubblePanel, view: LinkOverlayView)? {
+        let bounds = TestCorner.enabled ? TestCorner.box : screen.frame
         guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return nil }
         if let existing = overlays[id] {
-            if existing.window.frame != screen.frame {
-                existing.window.setFrame(screen.frame, display: true)
+            if existing.window.frame != bounds {
+                existing.window.setFrame(bounds, display: true)
             }
             return existing
         }
-        let win = BubblePanel(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let win = BubblePanel(contentRect: bounds, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         win.isOpaque = false
         win.backgroundColor = .clear
         win.hasShadow = false
@@ -309,7 +310,7 @@ final class LinkOverlay {
         win.hidesOnDeactivate = false
         win.level = .floating
         win.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        let canvas = LinkOverlayView(frame: CGRect(origin: .zero, size: screen.frame.size))
+        let canvas = LinkOverlayView(frame: CGRect(origin: .zero, size: bounds.size))
         canvas.autoresizingMask = [.width, .height]
         win.contentView = canvas
         overlays[id] = (win, canvas)
@@ -338,10 +339,12 @@ final class LinkOverlay {
         var usedIDs = Set<CGDirectDisplayID>()
         for screen in NSScreen.screens {
             guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { continue }
-            let sFrame = screen.frame
+            if TestCorner.enabled && screen !== NSScreen.screens.first { continue }
+            let sFrame = TestCorner.enabled ? TestCorner.box : screen.frame
             var localCurves: [ConnectorCurve] = []
             for (parent, child) in active {
                 let pf = parent.panel.frame, cf = child.panel.frame
+                if pf.intersects(cf) { continue }
                 let union = pf.union(cf).insetBy(dx: -40, dy: -40)
                 guard union.intersects(sFrame) else { continue }
                 let global = connectorCurve(from: pf, to: cf)
@@ -409,8 +412,9 @@ enum TestCorner {
         guard let area = NSScreen.screens.first?.visibleFrame else { return .zero }
         return CGRect(x: area.maxX - 480 - 16, y: area.minY + 16, width: 480, height: 360)
     }
-    // Panes: shrink to fit and sit in the box's bottom-right corner.
+    // Preserve paired frames already inside the box. Clamp outside placements.
     static func fit(_ frame: CGRect) -> CGRect {
+        if box.contains(frame) { return frame }
         let b = box, w = min(frame.width, b.width), h = min(frame.height, b.height)
         return CGRect(x: b.maxX - w, y: b.minY, width: w, height: h)
     }
@@ -457,12 +461,9 @@ class Panel: NSPanel {
     var shortcut: ((String) -> Void)?
     var onClose: (() -> Void)?
     var settingsFrame: CGRect?
-    // Temporarily use the actual floating window for the sample, preserving the
-    // note and Settings frames separately. Only Done commits the measured size.
+    // Only a floating preview owns a draft. Its parent stays at the setup size.
     struct Picker {
-        let frame, area: CGRect
-        let minimum, maximum: CGSize
-        let manual, resized: Bool
+        var area: CGRect
         var sizes = NoteSizes.load()
         var response = false
         var displayed: CGSize = .zero
@@ -472,45 +473,52 @@ class Panel: NSPanel {
             if response { sizes.response = value } else { sizes.empty = value }
         }
     }
+    // AppKit can defer animator().setFrame until after the glass spring. Drive
+    // the actual window and its connector from the same display clock instead.
+    private var transition: (start: CGRect, end: CGRect, time: Double, duration: Double, fade: Bool)?
+    private var frameClock: CADisplayLink?
+    func transitionFrame(to end: CGRect, duration: Double, fade: Bool = false) {
+        stopTransition()
+        transition = (frame, end, CACurrentMediaTime(), duration, fade)
+        let link = displayLink(target:self, selector:#selector(stepFrame(_:)))
+        frameClock = link
+        link.add(to:.main,forMode:.common)
+    }
+    @objc private func stepFrame(_ link: CADisplayLink) {
+        guard let t = transition else { return }
+        let u = min(1, max(0,(CACurrentMediaTime()-t.time)/t.duration))
+        let progress = 1 - pow(1-u,3)
+        func mix(_ a: CGFloat,_ b: CGFloat) -> CGFloat { (a + (b-a)*progress).rounded() }
+        let next = CGRect(x:mix(t.start.minX,t.end.minX),y:mix(t.start.minY,t.end.minY),
+                          width:mix(t.start.width,t.end.width),height:mix(t.start.height,t.end.height))
+        if next != frame { setFrame(next,display:true) }
+        if t.fade { alphaValue = min(1,progress * 1.25) }
+        if u >= 1 { stopTransition() }
+    }
+    func stopTransition() {
+        frameClock?.invalidate()
+        frameClock = nil
+        if transition?.fade == true { alphaValue = 1 }
+        transition = nil
+    }
     var picker: Picker?
-    func previewSize(_ action: String) {
-        guard let screen = screen ?? NSScreen.main else { return }
-        if picker == nil {
-            picker = Picker(frame: frame, area: TestCorner.enabled ? TestCorner.box : screen.visibleFrame.insetBy(dx: 10, dy: 10),
-                            minimum: minSize, maximum: maxSize, manual: manual, resized: resized)
-        }
-        guard var draft = picker else { return }
+    func previewSize(_ action: String, area: CGRect) {
+        var draft = picker ?? Picker(area: area)
+        draft.area = area
         if action == "reset" { draft.sizes = NoteSizes() }
         else if action != "open" { draft.record(frame.size) }
         draft.response = action == "response"
-        let area = draft.area
-        let size = (draft.response ? draft.sizes.response : draft.sizes.empty).cgSize
         minSize = CGSize(width: WindowSize.widthRange.lowerBound, height: WindowSize.heightRange.lowerBound)
         maxSize = CGSize(width: min(area.width, CGFloat(WindowSize.widthRange.upperBound)),
                          height: min(area.height, CGFloat(WindowSize.heightRange.upperBound)))
-        setFrame(PickerGeometry.initial(size, in: area), display: true)
-        draft.displayed = frame.size
         picker = draft
-    }
-    func endPreview(save: Bool) {
-        guard var previous = picker else { return }
-        if save {
-            previous.record(frame.size)
-            previous.sizes.save()
-        }
-        picker = nil
-        minSize = previous.minimum
-        maxSize = previous.maximum
-        manual = previous.manual
-        resized = previous.resized
-        setFrame(previous.frame, display: true)
     }
     private func bounded(_ rect: CGRect) -> CGRect {
         let frame = picker.map { PickerGeometry.fit(rect, in: $0.area) } ?? rect
         return TestCorner.enabled ? TestCorner.fit(frame) : frame
     }
     override func performKeyEquivalent(with event:NSEvent) -> Bool {
-        if settingsFrame == nil, let (command,_) = Commands.shared.bindings.first(where: { $0.key != "toggle" && $0.value.matches(event) }) {
+        if picker == nil, settingsFrame == nil, let (command,_) = Commands.shared.bindings.first(where: { $0.key != "toggle" && $0.value.matches(event) }) {
             shortcut?(command)
             return true
         }
@@ -539,6 +547,7 @@ class Panel: NSPanel {
     var sizing: (NSPoint,CGRect)?
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown { stopTransition() }
         let point = NSEvent.mouseLocation
         if event.type == .leftMouseDown, point.x > frame.maxX-17, point.y < frame.minY+17 {
             sizing = (point,frame)
@@ -940,9 +949,18 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
 
     @objc func openTour() { openGuide("openTour()") }
     @objc func openSettings() { openGuide("preferences()") }
-    @objc func openSizing() { openGuide("chooseWindowSize()") }
+    @objc func openSizing() {
+        if let child = Self.children.first(where: { $0.pickerParent != nil }) {
+            if child.panel.isVisible { child.panel.makeKeyAndOrderFront(nil) }
+            return
+        }
+        let host = ([self] + Self.children).first { $0.panel.isKeyWindow } ?? self
+        if host.panel.isVisible { host.startPicker() }
+        else { openGuide("preferences('appearance').then(chooseWindowSize)") }
+    }
     func openGuide(_ script: String) {
         let target = ([self] + Self.children).first { $0.panel.isKeyWindow } ?? self
+        if target.pickerParent != nil { return }
         if !target.panel.isVisible { target.present("", origin: .service) }
         target.panel.makeKeyAndOrderFront(nil)
         if target.ready { target.evalJS(script) }
@@ -1134,6 +1152,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         applyFill()
         crashed = false
         if let done = onLoaded { onLoaded = nil; done() }
+        if pickerParent != nil { return }
         if summoned { deliver() } else { evalJS("warm()") }
         if let script = pendingGuide { pendingGuide = nil; evalJS(script) }
     }
@@ -1141,7 +1160,8 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
     // A spare whose page process died is dropped; a pane in use reloads its page.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         ready = false
-        panel.endPreview(save: false)
+        if let parent = pickerParent { parent.finishPicker(save: false); return }
+        finishPicker(save: false)
         if let old = panel.settingsFrame {
             panel.settingsFrame = nil
             panel.setFrame(old, display: true)
@@ -1265,19 +1285,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         child.sourcePID = sourcePID
         child.windowID = windowID
         child.source = source
-        let targetScreen = panel.screen ?? display ?? NSScreen.main
-        child.display = targetScreen
-        let initial = NoteSizes.load().empty.cgSize
-        if let screen = targetScreen {
-            let others = NSApp.windows.compactMap { w -> CGRect? in
-                w is Panel && w !== child.panel && w !== panel && w.isVisible ? w.frame.insetBy(dx: -6, dy: -6) : nil
-            }
-            let frame = branchPlacement(screen.visibleFrame, parent: panel.frame, size: initial, others: others)
-            child.panel.setFrame(frame, display: true)
-            child.panel.manual = true
-            child.panel.resized = false
-            child.anchor = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
-        }
+        placeFloat(child, size: NoteSizes.load().empty.cgSize)
         child.context = [
             "app": context["app"] ?? "",
             "quote": quote,
@@ -1289,34 +1297,107 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
             "access": AXIsProcessTrusted() ? "yes" : "no",
             "mode": "selection"
         ]
+        spawnFloat(child)
+        child.deliver()
+    }
+
+    var pickerChild: Companion?
+    weak var pickerParent: Companion?
+    var floatArea: CGRect {
+        if TestCorner.enabled { return TestCorner.box }
+        return (panel.screen ?? display ?? NSScreen.screens[0]).visibleFrame.insetBy(dx:10,dy:10)
+    }
+    func placeFloat(_ child: Companion, size: CGSize) {
+        child.display = panel.screen ?? display ?? NSScreen.main
+        let others = NSApp.windows.compactMap { w -> CGRect? in
+            w is Panel && w !== child.panel && w !== panel && w.isVisible ? w.frame.insetBy(dx:-6,dy:-6) : nil
+        }
+        let frame = branchPlacement(floatArea.insetBy(dx:-10,dy:-10), parent: panel.frame, size: size, others: others)
+        child.panel.setFrame(frame, display:true)
+        child.panel.manual = true
+        child.panel.resized = false
+        child.anchor = CGPoint(x:panel.frame.midX,y:panel.frame.midY)
+    }
+
+    func startPicker() {
+        if let child = pickerChild {
+            if child.panel.isVisible { child.panel.makeKeyAndOrderFront(nil) }
+            return
+        }
+        let child = Self.takePane()
+        pickerChild = child
+        child.pickerParent = self
+        child.changePreview("open")
+        let show = { [weak self, weak child] in
+            guard let self, let child else { return }
+            child.view.evaluateJavaScript("showSizePreview()") { [weak self, weak child] _, error in
+                guard let self, let child, self.pickerChild === child else { return }
+                if error != nil { self.finishPicker(save:false); return }
+                self.spawnFloat(child)
+            }
+        }
+        if child.ready { show() } else { child.onLoaded = show }
+    }
+
+    func changePreview(_ action: String) {
+        guard let parent = pickerParent else { return }
+        panel.stopTransition()
+        panel.previewSize(action, area: parent.floatArea)
+        guard let draft = panel.picker else { return }
+        let size = (draft.response ? draft.sizes.response : draft.sizes.empty).cgSize
+        parent.placeFloat(self, size:size)
+        panel.picker?.displayed = panel.frame.size
+    }
+
+    func finishPicker(save: Bool) {
+        guard let child = pickerChild else { return }
+        if save, var draft = child.panel.picker {
+            draft.record(child.panel.frame.size)
+            draft.sizes.save()
+            publishPreferences()
+        }
+        pickerChild = nil
+        child.pickerParent = nil
+        child.closePane()
+        evalJS("sizePreviewFinished(" + (save ? "true" : "false") + ")")
+    }
+
+    func spawnFloat(_ child: Companion) {
         child.animationID += 1
         let motion = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        child.panel.alphaValue = motion ? 0 : 1
+        let destination = child.panel.frame
+        var dock = destination
+        let area = floatArea
+        dock.origin.x = max(area.minX,min(area.maxX-dock.width,panel.frame.midX-dock.width/2))
+        dock.origin.y = max(area.minY,min(area.maxY-dock.height,panel.frame.midY-dock.height/2))
+        if motion { child.panel.setFrame(dock, display: true) }
+        child.panel.alphaValue = 0
+        child.panel.hasShadow = true
         child.panel.orderFrontRegardless()
         child.panel.makeKeyAndOrderFront(nil)
         LinkOverlay.shared.link(parent: self, child: child)
         if motion, let layer = child.glass?.layer {
-            let fromLeft = child.panel.frame.midX >= panel.frame.midX
+            let fromLeft = destination.midX >= panel.frame.midX
             let point = CGPoint(x: fromLeft ? 0.0 : 1.0, y: 0.7)
             let old = layer.anchorPoint
             layer.position = CGPoint(x: layer.position.x + (point.x - old.x) * layer.bounds.width,
                                      y: layer.position.y + (point.y - old.y) * layer.bounds.height)
             layer.anchorPoint = point
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.16
-                child.panel.animator().alphaValue = 1
-            }
+
             let spring = CASpringAnimation(keyPath: "transform.scale")
             spring.fromValue = 0.96; spring.toValue = 1
             spring.damping = 20; spring.stiffness = 300; spring.mass = 1
-            spring.duration = spring.settlingDuration
+            spring.duration = min(0.35, spring.settlingDuration)
             layer.add(spring, forKey: "panelAppearance")
         }
+        child.panel.transitionFrame(to:destination, duration:motion ? 0.32 : 0.16, fade:true)
         child.panel.makeFirstResponder(child.view)
-        child.deliver()
     }
 
     func closePane() {
+        panel.stopTransition()
+        if let parent = pickerParent { parent.finishPicker(save:false); return }
+        finishPicker(save:false)
         answerTask?.cancel()
         answerTask = nil
         answerID = ""
@@ -1414,6 +1495,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
 
     func resize(_ canvas: Bool) {
         guard panel.settingsFrame == nil else { return }
+        panel.stopTransition()
         guard let screen = display ?? NSScreen.main else { return }
         if canvas && !expanded { compactFrame = panel.frame }
         if !canvas && expanded, let frame = compactFrame {
@@ -1456,11 +1538,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         if !panel.isVisible || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
             panel.setFrame(next, display:true)
         } else {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.23
-                ctx.timingFunction = CAMediaTimingFunction(name:.easeOut)
-                panel.animator().setFrame(next, display:true)
-            }
+            panel.transitionFrame(to:next, duration:0.23)
         }
     }
 
@@ -1507,6 +1585,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
             case "preferences": respond(try preferences(),nil); return
             case "settings":
                 if text == "open", panel.settingsFrame == nil, let screen = panel.screen {
+                    panel.stopTransition()
                     let old = panel.frame
                     panel.settingsFrame = old
                     let area = screen.visibleFrame.insetBy(dx:10,dy:10)
@@ -1516,19 +1595,22 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                     frame.origin.y = min(area.maxY-frame.height,max(area.minY,old.midY-frame.height/2))
                     panel.setFrame(frame,display:true)
                 } else if text == "close", let old = panel.settingsFrame {
+                    finishPicker(save:false)
                     panel.settingsFrame = nil
                     panel.setFrame(old,display:true)
                 }
+            case "dismissPicker": finishPicker(save:false)
             case "sizePicker":
-                guard panel.settingsFrame != nil else { throw failure("Open setup or Settings first.") }
                 switch text {
-                case "open", "reset", "empty", "response": panel.previewSize(text)
+                case "open": startPicker()
+                case "reset", "empty", "response": changePreview(text)
                 case "done", "cancel":
-                    panel.endPreview(save: text == "done")
-                    if text == "done" { publishPreferences() }
+                    respond(true,nil)
+                    pickerParent?.finishPicker(save:text == "done")
+                    return
                 default: throw failure("Invalid size picker action.")
                 }
-                respond(try preferences(), nil)
+                respond(true,nil)
                 return
             case "reveal":
                 NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
