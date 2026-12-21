@@ -951,6 +951,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                 "hint":commands.hint, "warning":commands.warning, "path":Bundle.main.bundlePath,
                 "version":Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "",
                 "build":Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "",
+                "copyright":Bundle.main.object(forInfoDictionaryKey:"NSHumanReadableCopyright") as? String ?? "",
                 "access":AXIsProcessTrusted(), "screen":CGPreflightScreenCaptureAccess(),
                 "appleModel":SystemLanguageModel.default.isAvailable,
                 "bubbles":bubbles,
@@ -1427,7 +1428,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                     panel.resizedInSettings = false
                     let area = screen.visibleFrame.insetBy(dx:10,dy:10)
                     var frame = old
-                    frame.size = CGSize(width:min(area.width,max(old.width,374)),height:min(area.height,max(old.height,584)))
+                    frame.size = CGSize(width:min(area.width,max(old.width,460)),height:min(area.height,max(old.height,560)))
                     frame.origin.x = min(area.maxX-frame.width,max(area.minX,old.midX-frame.width/2))
                     frame.origin.y = min(area.maxY-frame.height,max(area.minY,old.midY-frame.height/2))
                     panel.setFrame(frame,display:true)

@@ -138,16 +138,36 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 #results p{font-size:var(--t-control);line-height:var(--lh-snug);padding:0 10px;color:var(--sub)}
 #query{margin:2px;flex:1}
 @media(max-height:220px){#homeSearch{padding-block:3px}}
-#prefs{width:min(370px,calc(100vw - 18px));overflow:auto;padding:12px;max-height:calc(100vh - 16px)}
+#prefs{background:var(--bg);width:calc(100vw - 16px);height:calc(100vh - 16px);max-width:none;max-height:none;padding:0;overflow:hidden}
+#prefMain{overflow:auto;padding:0 16px 16px;min-width:0}
 #prefs h2{margin:3px 0}
+#prefs h3{font-size:var(--t-small);font-weight:var(--w-bold);color:var(--sub);margin:0}
+#prefs .grp{margin:18px 0 6px;min-height:24px}
+#prefs .pref-inner>.grp:first-child{margin-top:4px}
 #prefs .row{justify-content:space-between;font-size:var(--t-control)}
 #prefs button{color:var(--wine);background:var(--bg);padding:5px 8px}
-#prefs section{padding:9px 0;border-top:1px solid var(--line);margin-top:8px}
+#prefs section[hidden]{display:none}
 #prefs small{display:block;overflow-wrap:anywhere;line-height:var(--lh-snug);margin:6px 0}
 #prefs .row+.row{margin-top:4px}
 #prefs small+.row{margin-top:10px}
-#prefs #prefError{color:var(--wine);white-space:normal}
-#prefs .sticky{position:sticky;top:-12px;padding:8px 0;background:var(--surface)}
+#prefs #prefError{color:var(--wine);white-space:normal;margin:0}
+#prefs #prefError:empty{display:none}
+#prefs .sticky{position:sticky;top:0;z-index:1;padding:12px 0 8px;background:var(--bg)}
+#prefs .about b{font-size:34px}
+#prefs .about p{margin:4px 0 10px;font-weight:var(--w-medium)}
+#prefs[open]{display:block}
+#prefMain{height:100%;box-sizing:border-box}
+#prefs .pref-header{display:flex;align-items:center;gap:8px;width:100%;text-align:left;color:var(--ink);background:none;border-radius:0;padding:8px 2px;border-top:1px solid var(--line);font-weight:var(--w-medium)}
+#prefs .pref-header:hover{color:var(--wine)}
+#prefs .pref-header:focus-visible{outline:2px solid var(--wine);outline-offset:-2px}
+#prefs .pref-inner::after{content:"";display:block;height:10px}
+#prefs .pref-header::before{content:'';width:20px;height:20px;flex:none;background:currentColor;-webkit-mask:var(--sym) center/20px 20px no-repeat;mask:var(--sym) center/20px 20px no-repeat}
+#prefs .pref-header::after{content:'›';margin-left:auto;font-size:20px;transform:rotate(0deg);transition:transform var(--d-fast) var(--e-out)}
+#prefs .pref-header[aria-expanded=true]::after{transform:rotate(90deg)}
+#prefs .pref-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--d-fast) var(--e-out)}
+#prefs .pref-body.open{grid-template-rows:1fr}
+#prefs .pref-inner{overflow:hidden;min-height:0}
+@media(prefers-reduced-motion:reduce){#prefs .pref-body,#prefs .pref-header::after{transition:none}}
 #prefs input[type=checkbox]{accent-color:var(--wine);width:15px;height:15px;cursor:pointer}
 #prefs select{background:var(--bg);color:var(--wine);border:1px solid var(--line);padding:5px 8px;font-size:var(--t-control)}
 #modelRows{margin-top:6px}
@@ -218,16 +238,30 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <input type="search" id="historyFilter" placeholder="Search notes…" aria-label="Search notes" hidden>
 <div class="row" id="branchNav" hidden><button id="canvasBtn">‹ Canvas</button><button class="push" id="back" aria-label="Parent note">‹</button><button id="forward" aria-label="Next branch">›</button></div>
 <div id="choices" hidden></div>
-<dialog id="prefs" aria-label="Permissions and shortcuts">
-<div class="sticky"><div class="row"><h2>Settings</h2><button id="done">Done</button></div><small id="prefError" role="status"></small></div>
-<section><div class="row"><span id="accessPane">Accessibility</span><button id="axStatus">Check</button></div>
-<div class="row"><span>Screen recording</span><button id="screenStatus">Check</button></div>
-<small>If a switch is on but access fails, quit Margin, remove its entry and add this copy again in Privacy &amp; Security. Then reopen Margin.</small>
-<small id="appPath"></small>
-<div class="row"><button id="reveal">Show in Finder</button><button id="screenSettings">Screen settings…</button></div></section>
-<section><label class="row"><span>Show selection bubble</span><input id="showBubble" type="checkbox"></label><small>Pop up the Ask Margin bubble after highlighting text. You can also toggle it in the menu bar or right-click the bubble.</small><label class="row"><span>Bubble includes window context</span><input id="bubbleWindow" type="checkbox"></label><small>Start notes opened from the selection bubble with window context. Otherwise they start with selection only.</small></section>
-<section id="modelsSection"><h2>Models</h2>
+<dialog id="prefs" aria-label="Settings">
+
+<div id="prefMain">
+<div class="sticky"><div class="row"><h2 id="prefTitle">Settings</h2><button id="done">Done</button></div><small id="prefError" role="status"></small></div>
+<section data-pane="general" aria-labelledby="pref-toggle-general">
+<div class="row grp"><h3>New windows</h3><small id="winSizeNote" style="margin:0"></small></div>
+<div class="row"><label for="winWidth">Default size</label><div class="dims"><input id="winWidth" type="number" min="220" max="1200" step="10" aria-label="Default width"><span>×</span><input id="winHeight" type="number" min="180" max="1000" step="10" aria-label="Default height"></div></div>
+<small>Width (220–1200) and height (180–1000) for new Margin windows. Default uses 298 pt width and automatic height.</small>
+<div class="row"><button id="useCurrentSize" type="button">Use current window size</button><button id="resetSize" type="button">Reset</button></div>
+<div class="row grp"><h3>Branches</h3></div>
+<div class="row"><label for="branchSurface">Branch layout</label><select id="branchSurface"><option value="canvas">Canvas window</option><option value="screen">Screen floaters</option></select></div>
+<small>Open branches inside an expandable canvas window or as linked floating notes on screen. Option-click Branch (or use the secondary action) to switch once.</small>
+<div class="row grp"><h3>Setup</h3></div>
+<div class="row"><span>Walk through permissions and models again.</span><button id="openOnboarding">Open setup guide</button></div>
+</section>
+<section id="glassSection" data-pane="appearance" aria-labelledby="pref-toggle-appearance">
+<div class="row grp"><h3>Window opacity</h3><button id="resetGlass" type="button">Reset</button></div>
+<label class="slider"><span class="row"><span>Active window opacity</span><output id="glassActiveOut"></output></span><input id="glassActive" type="range" step="0.01"></label>
+<label class="slider"><span class="row"><span>Inactive window opacity</span><output id="glassInactiveOut"></output></span><input id="glassInactive" type="range" step="0.01"></label>
+<small>How solid Margin windows look when focused and in the background. Applies to every open window; dragging the inactive slider previews it on this one.</small></section>
+<section id="modelsSection" data-pane="models" aria-labelledby="pref-toggle-models">
 <div class="row"><label for="defaultModel">Default model</label><select id="defaultModel"></select></div>
+<small>New notes start with this model. You can switch any note in its model picker.</small>
+<div class="row grp"><h3>Available models</h3></div>
 <div id="modelRows"></div>
 <details id="addModel"><summary>Add a cloud model…</summary>
 <div class="mform">
@@ -240,24 +274,27 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <div class="row"><button id="mTest" type="button">Test connection</button><button id="mAdd" type="button">Add model</button></div>
 <small id="mStatus" role="status"></small>
 </div></details></section>
-<section id="glassSection"><div class="row"><h2>Appearance</h2><button id="resetGlass" type="button">Reset</button></div>
-<label class="slider"><span class="row"><span>Active window opacity</span><output id="glassActiveOut"></output></span><input id="glassActive" type="range" step="0.01"></label>
-<label class="slider"><span class="row"><span>Inactive window opacity</span><output id="glassInactiveOut"></output></span><input id="glassInactive" type="range" step="0.01"></label>
-<small>How solid Margin windows look when focused and in the background. Applies to every open window; dragging the inactive slider previews it on this one.</small></section>
-<section><div class="row"><h2>Window</h2><small id="winSizeNote" style="margin:0"></small></div>
-<div class="row"><label for="winWidth">Default size</label><div class="dims"><input id="winWidth" type="number" min="220" max="1200" step="10" aria-label="Default width"><span>×</span><input id="winHeight" type="number" min="180" max="1000" step="10" aria-label="Default height"></div></div>
-<small>Width (220–1200) and height (180–1000) for new Margin windows. Default uses 298 pt width and automatic height.</small>
-<div class="row"><button id="useCurrentSize" type="button">Use current window size</button><button id="resetSize" type="button">Reset</button></div>
-<div class="row" style="margin-top:10px"><label for="branchSurface">Branch layout</label><select id="branchSurface"><option value="canvas">Canvas window</option><option value="screen">Screen floaters</option></select></div>
-<small>Open branches inside an expandable canvas window or as linked floating notes on screen. Option-click Branch (or use the secondary action) to switch once.</small></section>
-<section id="dreamSection"><label class="row"><h2>Learning profile</h2><input id="dreaming" type="checkbox" aria-label="Dream about how I learn"></label>
+<section data-pane="capture" aria-labelledby="pref-toggle-capture">
+<div class="row grp"><h3>Selection bubble</h3></div>
+<label class="row"><span>Show selection bubble</span><input id="showBubble" type="checkbox"></label><small>Pop up the Ask Margin bubble after highlighting text. You can also toggle it in the menu bar or right-click the bubble.</small><label class="row"><span>Bubble includes window context</span><input id="bubbleWindow" type="checkbox"></label><small>Start notes opened from the selection bubble with window context. Otherwise they start with selection only.</small>
+<div class="row grp"><h3>Permissions</h3></div>
+<div class="row"><span id="accessPane">Accessibility</span><button id="axStatus">Check</button></div>
+<div class="row"><span>Screen recording</span><button id="screenStatus">Check</button></div>
+<small>If a switch is on but access fails, quit Margin, remove its entry and add this copy again in Privacy &amp; Security. Then reopen Margin.</small>
+<small id="appPath"></small>
+<div class="row"><button id="reveal">Show in Finder</button><button id="screenSettings">Screen settings…</button></div></section>
+<section id="dreamSection" data-pane="learning" aria-labelledby="pref-toggle-learning">
+<label class="row grp"><span>Dream about how I learn</span><input id="dreaming" type="checkbox"></label>
 <small>While your Mac is idle, at most once a day, Margin dreams: it looks at how you asked and clarified (never what about) and updates this profile. Answers follow it. Turning this off stops learning; Reset clears it.</small>
 <textarea id="profile" rows="5" maxlength="1200" aria-label="Learning profile" placeholder="Nothing learned yet. You can also write your own lines, like “- Give an example before the formal version.”"></textarea>
 <small id="dreamStatus" role="status"></small>
 <div class="row"><button id="dreamNow" type="button">Dream now</button><button id="saveProfile" type="button">Save</button><button id="resetProfile" type="button">Reset</button></div></section>
-<section><div class="row"><h2>Shortcuts</h2><button id="resetKeys">Reset</button></div>
-<small>Click a shortcut and press a modifier with a letter or number. Only the first shortcut works outside Margin.</small>
-<div id="keys"></div></section><section><div class="row"><button id="openOnboarding">Open setup guide</button><small id="version" style="margin:0"></small></div></section></dialog>
+<section data-pane="shortcuts" aria-labelledby="pref-toggle-shortcuts">
+<div class="row grp"><small style="margin:0">Click a shortcut and press a modifier with a letter or number. Only the first shortcut works outside Margin.</small><button id="resetKeys">Reset</button></div>
+<div id="keys"></div></section>
+<section class="about" data-pane="about" aria-labelledby="pref-toggle-about">
+<b>Margin</b><p>Margin Anywhere</p><small id="version"></small><small id="copyright"></small></section>
+</div></dialog>
 <dialog id="onboarding" aria-label="Welcome to Margin">
 <div class="row"><small class="progress" id="onboardProgress"></small><button id="onboardSkip">Skip setup</button></div>
 <h2 id="onboardTitle"></h2><p id="onboardText"></p><p id="onboardStatus" role="status"></p>
@@ -268,7 +305,7 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <div class="row"><button id="onboardAction" hidden></button></div>
 <div class="row"><button id="onboardBack">Back</button><button id="onboardNext">Continue</button></div>
 </dialog>
-<nav hidden><button id="config">Permissions &amp; shortcuts…</button><button id="paste">Attach copied text</button><button id="bubble">Selection bubble</button><button id="remove">Delete note</button><button id="quit">Quit Margin</button></nav>
+<nav hidden><button id="config">Settings…</button><button id="paste">Attach copied text</button><button id="bubble">Selection bubble</button><button id="remove">Delete note</button><button id="quit">Quit Margin</button></nav>
 <button id="enable" hidden>Set up automatic import…</button>
 <main></main><button id="pick" hidden title="Branch from highlight" aria-label="Branch from highlight"></button>
 <div id="pending" role="status" hidden></div>
@@ -1095,6 +1132,30 @@ $('#remove').onclick=async e=>{
   try{await writes;await call('delete',JSON.stringify(current));reset()}catch(e){error(e)}
 }
 const prefs=$('#prefs'), keys=$('#keys')
+const PREF_PANES=[['general','General','gearshape'],['appearance','Appearance','circle.lefthalf.filled'],['models','Models','cpu'],['capture','Selection & Capture','text.viewfinder'],['learning','Learning profile','brain.head.profile'],['shortcuts','Shortcuts','command'],['about','About','info.circle']]
+function setPrefSection(id, open, persist=false){
+  const button=$('#pref-toggle-'+id), body=$('#pref-body-'+id)
+  if(!button||!body)return
+  button.setAttribute('aria-expanded',String(open));body.classList.toggle('open',open);body.inert=!open
+  if(persist)try{localStorage.setItem('marginPrefSection-'+id,String(open))}catch{}
+}
+function refreshPrefSections(){
+  for(const [id] of PREF_PANES){
+    let saved=null;try{saved=localStorage.getItem('marginPrefSection-'+id)}catch{}
+    setPrefSection(id,saved===null?(id==='general'||id==='appearance'):saved==='true')
+  }
+}
+for(const [id,label] of PREF_PANES){
+  const section=prefs.querySelector(`section[data-pane="${id}"]`)
+  const button=document.createElement('button');button.type='button';button.id='pref-toggle-'+id;button.className='pref-header';button.textContent=label
+  button.setAttribute('aria-controls','pref-body-'+id)
+  const body=document.createElement('div');body.id='pref-body-'+id;body.className='pref-body'
+  const inner=document.createElement('div');inner.className='pref-inner'
+  while(section.firstChild)inner.append(section.firstChild)
+  body.append(inner);section.append(button,body)
+  button.onclick=()=>setPrefSection(id,button.getAttribute('aria-expanded')!=='true',true)
+}
+refreshPrefSections()
 let bindings={toggle:{key:'M',flags:9},search:{key:'K',flags:1},new:{key:'N',flags:1},history:{key:'H',flags:9},collapse:{key:'M',flags:3}}
 let recording='', showHint=true
 const labels={toggle:'Open a note (anywhere)',search:'Search',new:'New note',history:'History',collapse:'Collapse note'}
@@ -1116,6 +1177,7 @@ function applyPreferences(p){
   $('#accessPane').textContent=p.accessPane||'Accessibility'
   $('#appPath').textContent=p.path
   if(p.version)$('#version').textContent=`Version ${p.version} (${p.build})`
+  if(p.copyright)$('#copyright').textContent=p.copyright
   $('#axStatus').textContent=p.access?'Allowed':'Enable…'
   $('#screenStatus').textContent=p.screen?'Allowed':'Check'
   if(typeof p.bubbles==='boolean'){bubble=p.bubbles;bubbleLabel()}
@@ -1180,13 +1242,16 @@ async function changeKeys(next){
     applyPreferences(await call('preferences'))
   }catch(e){$('#prefError').textContent=e.message||String(e)}
 }
-async function preferences(){
+async function preferences(pane){
   menu.hidden=true
+  refreshPrefSections()
+  if(typeof pane==='string')setPrefSection(pane,true,true)
   if(!prefs.open){
     if(lastPrefs)applyPreferences(lastPrefs)
-    await call('settings','open');prefs.showModal()
+    await call('settings','open');prefs.showModal();$('#prefMain').scrollTop=0
   }
   applyPreferences(await call('preferences'))
+  if(typeof pane==='string')$('#pref-toggle-'+pane)?.scrollIntoView({block:'center'})
   models()
 }
 
@@ -1326,13 +1391,15 @@ $('#mAdd').onclick=async()=>{
 $('#defaultModel').onchange=async e=>{try{await call('modelDefault',e.target.value);if(modelInfo)modelInfo.default=e.target.value}catch(err){error(err)}}
 // SF Symbols beside each "…" menu item, drawn natively and tinted with the text colour.
 const MENU_SYMBOLS={config:'gearshape',paste:'doc.on.clipboard',bubble:'text.cursor',remove:'trash',quit:'power'}
-call('symbols',JSON.stringify(Object.values(MENU_SYMBOLS))).then(masks=>{
-  for(const [id,name] of Object.entries(MENU_SYMBOLS))if(masks?.[name])$('#'+id).style.setProperty('--sym',`url("${masks[name]}")`)
+const PAGE_SYMBOLS={...MENU_SYMBOLS,...Object.fromEntries(PREF_PANES.map(([id,,symbol])=>['pref-toggle-'+id,symbol]))}
+call('symbols',JSON.stringify([...new Set(Object.values(PAGE_SYMBOLS))])).then(masks=>{
+  for(const [id,name] of Object.entries(PAGE_SYMBOLS))if(masks?.[name])$('#'+id).style.setProperty('--sym',`url("${masks[name]}")`)
 }).catch(()=>{})
 $('#branchSurface').onchange=async e=>{try{await call('branchSurface',e.target.value)}catch(err){error(err);applyPreferences(await call('preferences'))}}
 $('#showBubble').onchange=async e=>{bubble=e.target.checked;bubbleLabel();try{await call('bubble',bubble?'on':'off')}catch(err){error(err);applyPreferences(await call('preferences'))}}
 $('#bubbleWindow').onchange=async e=>{try{await call('bubbleContext',e.target.checked?'on':'off')}catch(err){error(err);applyPreferences(await call('preferences'))}}
-$('#config').onclick=$('#enable').onclick=preferences
+$('#config').onclick=()=>preferences()
+$('#enable').onclick=()=>preferences('capture')
 $('#dreaming').onchange=async e=>{try{await call('dreaming',e.target.checked?'on':'off')}catch(err){error(err)}applyPreferences(await call('preferences'))}
 $('#saveProfile').onclick=async()=>{try{await call('profile',$('#profile').value);$('#profile').blur();applyPreferences(await call('preferences'))}catch(e){$('#prefError').textContent=e.message||String(e)}}
 $('#resetProfile').onclick=async e=>{
