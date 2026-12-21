@@ -13,12 +13,19 @@ fi
 mkdir -p "$app/Contents/"{MacOS,Resources}
 swiftc -target "$(uname -m)-apple-macos26.0" main.swift Context.swift Pin.swift Commands.swift Sharing.swift Dreaming.swift -o "$app/Contents/MacOS/Margin"
 cp index.html "$app/Contents/Resources/"
-cat > "$app/Contents/Info.plist" <<'PLIST'
+cp icon/AppIcon.icns "$app/Contents/Resources/"
+# The build number counts commits (plus one for uncommitted changes here), so it rises with every build that ships.
+version=0.2.0
+build=$(git rev-list --count HEAD 2>/dev/null || echo 0)
+if [[ -n "$(git status --porcelain -- . 2>/dev/null)" ]]; then build=$((build + 1)); fi
+cat > "$app/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>local.margin.anywhere</string>
 <key>CFBundleName</key><string>Margin Anywhere</string>
-<key>CFBundleShortVersionString</key><string>0.1.0</string>
-<key>CFBundleVersion</key><string>2</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleVersion</key><string>$build</string>
+<key>CFBundleIconFile</key><string>AppIcon</string>
+<key>NSHumanReadableCopyright</key><string>© 2026 Ishaan Vasudeva</string>
 <key>CFBundleExecutable</key><string>Margin</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>26.0</string>

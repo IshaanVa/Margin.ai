@@ -731,6 +731,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         let menu = NSMenu()
         let appMenu = NSMenu(title: "Margin Anywhere")
         menu.addItem(withTitle: "Margin Anywhere", action: nil, keyEquivalent: "").submenu = appMenu
+        appMenu.addItem(withTitle: "About Margin Anywhere", action: #selector(showAbout), keyEquivalent: "").target = self
         appMenu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit Margin Anywhere", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
@@ -761,6 +762,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         loginMenuItem = login
         status.addItem(.separator())
+        status.addItem(withTitle: "About Margin Anywhere", action: #selector(showAbout), keyEquivalent: "").target = self
         status.addItem(withTitle: "Quit Margin Anywhere", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
         item.menu = status
         setBusy(false)
@@ -864,11 +866,18 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         else { present(excerpt,origin:.service) }
     }
 
+    @objc func showAbout() {
+        NSApp.activate()
+        NSApp.orderFrontStandardAboutPanel(nil)
+    }
+
     func preferences() throws -> [String:Any] {
         let commands = Commands.shared
         let windowSize = WindowSize.load()
         return ["bindings":try JSONSerialization.jsonObject(with:JSONEncoder().encode(commands.bindings)),
                 "hint":commands.hint, "warning":commands.warning, "path":Bundle.main.bundlePath,
+                "version":Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "",
+                "build":Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "",
                 "access":AXIsProcessTrusted(), "screen":CGPreflightScreenCaptureAccess(),
                 "appleModel":SystemLanguageModel.default.isAvailable,
                 "bubbles":bubbles,

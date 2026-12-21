@@ -218,7 +218,7 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <div class="row"><button id="dreamNow" type="button">Dream now</button><button id="saveProfile" type="button">Save</button><button id="resetProfile" type="button">Reset</button></div></section>
 <section><div class="row"><h2>Shortcuts</h2><button id="resetKeys">Reset</button></div>
 <small>Click a shortcut and press a modifier with a letter or number. Only the first shortcut works outside Margin.</small>
-<div id="keys"></div></section><section><button id="openOnboarding">Open setup guide</button></section></dialog>
+<div id="keys"></div></section><section><div class="row"><button id="openOnboarding">Open setup guide</button><small id="version" style="margin:0"></small></div></section></dialog>
 <dialog id="onboarding" aria-label="Welcome to Margin">
 <div class="row"><small class="progress" id="onboardProgress"></small><button id="onboardSkip">Skip setup</button></div>
 <h2 id="onboardTitle"></h2><p id="onboardText"></p><p id="onboardStatus" role="status"></p>
@@ -1060,6 +1060,7 @@ function applyPreferences(p){
   $('#enable').hidden=p.access||!!quote||busy||!!current||historyOpen
   $('#accessPane').textContent=p.accessPane||'Accessibility'
   $('#appPath').textContent=p.path
+  if(p.version)$('#version').textContent=`Version ${p.version} (${p.build})`
   $('#axStatus').textContent=p.access?'Allowed':'Enable…'
   $('#screenStatus').textContent=p.screen?'Allowed':'Check'
   if(typeof p.bubbles==='boolean'){bubble=p.bubbles;bubbleLabel()}
