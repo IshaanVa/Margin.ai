@@ -41,6 +41,28 @@ struct WindowSize: Equatable {
     }
 }
 
+struct NoteSizes {
+    var empty = WindowSize(width: WindowSize.defaultWidth, height: 234)
+    var response = WindowSize(width: 370, height: WindowSize.defaultNoteHeight)
+
+    static func load(_ defaults: UserDefaults = .standard) -> NoteSizes {
+        var sizes = NoteSizes()
+        if let old = WindowSize.load(defaults) {
+            sizes.empty = old
+            // Existing custom sizes used to apply to both states.
+            sizes.response = old
+        }
+        if let pair = defaults.array(forKey: "responseWindowSize") as? [Int], pair.count == 2 {
+            sizes.response = WindowSize(width: pair[0], height: pair[1])
+        }
+        return sizes
+    }
+    func save(_ defaults: UserDefaults = .standard) {
+        empty.save(defaults)
+        defaults.set([response.width, response.height], forKey: "responseWindowSize")
+    }
+}
+
 // How solid a pane looks: the alpha of a theme-coloured fill inside the glass.
 // The range keeps text readable at the low end and some glass showing at the top.
 enum GlassOpacity {
@@ -441,29 +463,40 @@ class Panel: NSPanel {
         let frame, area: CGRect
         let minimum, maximum: CGSize
         let manual, resized: Bool
-        var automatic: CGSize?
+        var sizes = NoteSizes.load()
+        var response = false
+        var displayed: CGSize = .zero
+        mutating func record(_ size: CGSize) {
+            guard size != displayed else { return }
+            let value = WindowSize(width: Int(size.width.rounded()), height: Int(size.height.rounded()))
+            if response { sizes.response = value } else { sizes.empty = value }
+        }
     }
     var picker: Picker?
-    func previewSize(reset: Bool) {
+    func previewSize(_ action: String) {
         guard let screen = screen ?? NSScreen.main else { return }
         if picker == nil {
             picker = Picker(frame: frame, area: TestCorner.enabled ? TestCorner.box : screen.visibleFrame.insetBy(dx: 10, dy: 10),
                             minimum: minSize, maximum: maxSize, manual: manual, resized: resized)
         }
-        guard let area = picker?.area else { return }
-        let saved = reset ? nil : WindowSize.load()
-        let size = saved?.cgSize ?? CGSize(width: WindowSize.defaultWidth, height: WindowSize.defaultNoteHeight)
+        guard var draft = picker else { return }
+        if action == "reset" { draft.sizes = NoteSizes() }
+        else if action != "open" { draft.record(frame.size) }
+        draft.response = action == "response"
+        let area = draft.area
+        let size = (draft.response ? draft.sizes.response : draft.sizes.empty).cgSize
         minSize = CGSize(width: WindowSize.widthRange.lowerBound, height: WindowSize.heightRange.lowerBound)
         maxSize = CGSize(width: min(area.width, CGFloat(WindowSize.widthRange.upperBound)),
                          height: min(area.height, CGFloat(WindowSize.heightRange.upperBound)))
         setFrame(PickerGeometry.initial(size, in: area), display: true)
-        picker?.automatic = reset ? frame.size : nil
+        draft.displayed = frame.size
+        picker = draft
     }
     func endPreview(save: Bool) {
-        guard let previous = picker else { return }
+        guard var previous = picker else { return }
         if save {
-            if previous.automatic == frame.size { WindowSize.reset() }
-            else { WindowSize(width: Int(frame.width.rounded()), height: Int(frame.height.rounded())).save() }
+            previous.record(frame.size)
+            previous.sizes.save()
         }
         picker = nil
         minSize = previous.minimum
@@ -633,7 +666,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
     var pendingSelection: (pid:pid_t, text:String, point:NSPoint)?
     var windowID: CGWindowID?
     var sourcePID: pid_t?
-    var height: CGFloat = 228
+    var showingResponse = false
     var monitor: Any?
     var bubbleMenuItem: NSMenuItem?
     var loginMenuItem: NSMenuItem?
@@ -992,7 +1025,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
 
     func preferences() throws -> [String:Any] {
         let commands = Commands.shared
-        let windowSize = WindowSize.load()
+        let sizes = NoteSizes.load()
         return ["bindings":try JSONSerialization.jsonObject(with:JSONEncoder().encode(commands.bindings)),
                 "hint":commands.hint, "warning":commands.warning, "path":Bundle.main.bundlePath,
                 "version":Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "",
@@ -1003,9 +1036,8 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                 "bubbles":bubbles,
                 "bubbleWindow":UserDefaults.standard.bool(forKey:"bubbleWindowContext"),
                 "branchSurface":branchSurface,
-                "windowCustom":windowSize != nil,
-                "windowWidth":windowSize?.width ?? WindowSize.defaultWidth,
-                "windowHeight":windowSize?.height ?? WindowSize.defaultNoteHeight,
+                "windowWidth":sizes.empty.width, "windowHeight":sizes.empty.height,
+                "responseWidth":sizes.response.width, "responseHeight":sizes.response.height,
                 "accessPane":ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
                     ? "Device Control and Data Access" : "Accessibility"].merging(Dreaming.shared.preferences) { a, _ in a }
                     .merging(GlassOpacity.preferences) { a, _ in a }
@@ -1235,15 +1267,12 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         child.source = source
         let targetScreen = panel.screen ?? display ?? NSScreen.main
         child.display = targetScreen
-        let customSize = WindowSize.load()?.cgSize
-        let targetWidth = customSize?.width ?? CGFloat(WindowSize.defaultWidth)
-        let initialHeight = customSize?.height ?? (quote.isEmpty ? 228 : 312)
-        child.height = initialHeight
+        let initial = NoteSizes.load().empty.cgSize
         if let screen = targetScreen {
             let others = NSApp.windows.compactMap { w -> CGRect? in
                 w is Panel && w !== child.panel && w !== panel && w.isVisible ? w.frame.insetBy(dx: -6, dy: -6) : nil
             }
-            let frame = branchPlacement(screen.visibleFrame, parent: panel.frame, size: CGSize(width: targetWidth, height: initialHeight), others: others)
+            let frame = branchPlacement(screen.visibleFrame, parent: panel.frame, size: initial, others: others)
             child.panel.setFrame(frame, display: true)
             child.panel.manual = true
             child.panel.resized = false
@@ -1355,8 +1384,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
             }
             return score(a) < score(b)
         }
-        let customSize = WindowSize.load()?.cgSize
-        height = customSize?.height ?? (context["quote"]?.isEmpty == false ? 312 : 204)
+        showingResponse = false
         resize(false)
         animationID += 1
         let motion = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -1396,35 +1424,44 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
             panel.setFrame(frame,display:true)
             return
         }
-        let keep = panel.manual && expanded == canvas && panel.isVisible
         expanded = canvas
         panel.canvas = canvas
-
-        let customSize = WindowSize.load()?.cgSize
-        let targetWidth = customSize?.width ?? CGFloat(WindowSize.defaultWidth)
-        if keep {
-            if !canvas && !panel.resized {
-                var frame = panel.frame
-                let area = (panel.screen ?? screen).visibleFrame
-                let top = frame.maxY
-                frame.size.width = min(targetWidth, area.width)
-                frame.size.height = min(height, area.height)
-                frame.origin.x = min(area.maxX - frame.width, max(area.minX, frame.origin.x))
-                frame.origin.y = max(area.minY, top - frame.height)
-                panel.setFrame(frame,display:true)
-            }
-            return
-        }
         panel.manual = false
         panel.resized = false
-        var frame = placement(screen.visibleFrame, source, canvas: canvas, defaultSize: customSize)
+        var frame = placement(screen.visibleFrame, source, canvas: canvas)
         if !canvas {
             let others = NSApp.windows.compactMap { w -> CGRect? in
                 w is Panel && w !== panel && w.isVisible ? w.frame.insetBy(dx:-6,dy:-6) : nil
             }
-            frame = nearby(screen.visibleFrame,point:anchor,size:CGSize(width:targetWidth,height:height),others:others)
+            frame = nearby(screen.visibleFrame,point:anchor,size:NoteSizes.load().empty.cgSize,others:others)
         }
         panel.setFrame(frame, display: true)
+    }
+
+    func showNoteSize(response: Bool) {
+        guard panel.settingsFrame == nil, !expanded, response != showingResponse,
+              let screen = panel.screen ?? display ?? NSScreen.main else { return }
+        showingResponse = response
+        let sizes = NoteSizes.load()
+        var size = (response ? sizes.response : sizes.empty).cgSize
+        let old = panel.frame
+        if panel.resized {
+            size.width = max(size.width, old.width)
+            size.height = max(size.height, old.height)
+        }
+        let area = TestCorner.enabled ? TestCorner.box : screen.visibleFrame.insetBy(dx:10,dy:10)
+        var next = CGRect(x:old.minX,y:old.maxY-size.height,width:size.width,height:size.height)
+        next = TestCorner.enabled ? TestCorner.fit(next) : PickerGeometry.fit(next,in:area)
+        guard next != old else { return }
+        if !panel.isVisible || NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            panel.setFrame(next, display:true)
+        } else {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.23
+                ctx.timingFunction = CAMediaTimingFunction(name:.easeOut)
+                panel.animator().setFrame(next, display:true)
+            }
+        }
     }
 
     func dismissPanel() {
@@ -1485,7 +1522,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
             case "sizePicker":
                 guard panel.settingsFrame != nil else { throw failure("Open setup or Settings first.") }
                 switch text {
-                case "open", "reset": panel.previewSize(reset: text == "reset")
+                case "open", "reset", "empty", "response": panel.previewSize(text)
                 case "done", "cancel":
                     panel.endPreview(save: text == "done")
                     if text == "done" { publishPreferences() }
@@ -1691,21 +1728,12 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                 try Library(file:file).update(text,delete:action == "delete")
                 if action == "delete" { LinkOverlay.shared.unlinkAll(for: self) }
             case "canvas":
-                let requested = CGFloat(Int(text) ?? 228)
-                let customSize = WindowSize.load()?.cgSize
-                height = customSize?.height ?? requested
                 if text == "yes" {
                     if !expanded { resize(true) }
                 } else {
-                    let area = ((panel.screen ?? display ?? NSScreen.main)?.visibleFrame.insetBy(dx: 10, dy: 10))
-                    let targetH = min(height, area?.height ?? height)
-                    let rawW = customSize?.width ?? CGFloat(WindowSize.defaultWidth)
-                    let targetW = min(rawW, area?.width ?? rawW)
-                    if expanded || (!panel.resized && (abs(panel.frame.height - targetH) > 0.5 || abs(panel.frame.width - targetW) > 0.5)) {
-                        resize(false)
-                    }
+                    if expanded { resize(false) }
+                    showNoteSize(response: text == "response")
                 }
-
             case "signal": Dreaming.shared.log(text)
             case "dreaming":
                 Dreaming.shared.enabled = text == "on"

@@ -200,6 +200,12 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 .sizeSample form{margin-block:3px 8px;padding:6px 10px}
 .sizeSample select{font-size:var(--t-caption);padding:5px 2px;min-width:0}
 .sizeSample form button{background:#85243e;color:white;width:29px;height:29px;padding:0;border-radius:50%;font-size:20px;flex:none}
+.sizeSegments{display:flex;justify-content:center;gap:2px;padding:2px}.sizeSegments button{font-size:var(--t-small);padding:4px 10px}.sizeSegments button[aria-pressed=true]{background:#85243e;color:white}.sizeSample article h2{margin:2px 0}.sizeSample article p{margin:3px 0}
+.sizeSample form{margin-top:auto}
+#chooseSize{flex:none}
+#winSizeNote{text-align:right}
+#sizeAnswerTools .tools{margin-bottom:0}
+@media(max-height:370px){.sizeSample textarea{height:25px}.sizeSample form{padding-block:3px}.sizeSample article{font-size:var(--t-control)}}
 .sizePickerTop,.sizePickerControls{display:flex;align-items:center;gap:3px;padding:0 14px;justify-content:space-between}
 .sizePickerTop{border-top:1px solid var(--line);padding-top:9px}
 #sizeReadout{font-variant-numeric:tabular-nums;font-weight:var(--w-medium);white-space:nowrap}
@@ -363,8 +369,9 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <div class="row"><select id="model" aria-label="Answer model" title="Answer model"><option value="" title="Apple Intelligence">Apple</option></select><select id="mode" aria-label="Screen context"><option value="selection">Selection only</option><option value="window">Window text</option><option value="screen">Screen text</option><option value="pickWindow">Choose window…</option><option value="pickScreen">Choose display…</option></select><small id="hint"></small><button id="send" aria-label="Ask" class="push">↑</button></div>
 </form>
 <dialog id="sizePicker" aria-label="Choose window size"><div class="sizePickerInner">
+<div class="sizeSegments" role="group" aria-label="Window state"><button type="button" id="sizeEmpty" aria-pressed="true">Empty</button><button type="button" id="sizeResponse" aria-pressed="false">With response</button></div>
 <div class="sizeSample">
-<article inert><h2>Why does ice float?</h2><p>Water expands when it freezes. The same mass takes up more space, so ice is less dense.</p>
+<article id="sizeAnswer" inert hidden><h2>Why does ice float?</h2><div id="sizeAnswerBody"></div><div id="sizeAnswerTools"></div>
 <div class="branchRow"><button id="sampleBranch"></button><button id="sampleFloat" class="branchAlt"></button></div></article>
 <form inert><textarea rows="2" placeholder="Ask Margin…"></textarea>
 <div class="row"><select><option>Apple</option></select><select><option>Selection only</option></select><button class="push">↑</button></div></form>
@@ -424,8 +431,7 @@ function el(tag,text,cls){
   return node
 }
 function sizePanel(){
-  const extra=($('#homeSearch').hidden?0:42)+($('#notice').textContent?Math.max(65,$('#notice').scrollHeight+8):0)+($('#enable').hidden?0:29)+(busy?(streamText?170:56):0)
-  return call('canvas',wide?'yes':historyOpen||current?'452':String(Math.max(192,form.offsetHeight+66)+extra))
+  return call('canvas',wide?'yes':historyOpen||current||(busy&&streamText)?'response':'empty')
 }
 function error(e){$('#notice').textContent=e.message||String(e);sizePanel()}
 // Model failures arrive from Swift as "kind|message". Show the message with Retry and
@@ -1245,8 +1251,7 @@ function applyPreferences(p){
     if(changed&&initialized&&!historyOpen&&current)render()
   }
   if(typeof p.windowWidth==='number'&&typeof p.windowHeight==='number'){
-    const custom=!!p.windowCustom
-    const label=custom?`${p.windowWidth} × ${p.windowHeight} pt`:'Default (298 × auto)'
+    const label=`Empty: ${p.windowWidth} × ${p.windowHeight} pt · With response: ${p.responseWidth} × ${p.responseHeight} pt`
     $('#winSizeNote').textContent=label
     $('#onboardSizeNote').textContent=label
   }
@@ -1312,7 +1317,7 @@ const onboardSteps=[
   ['Enable accessibility',()=>`Allow ${onboardPrefs?.accessPane||'Accessibility'} to bring selected text into Margin.`],
   ['Screen recording',()=> 'Optional: allow screen recording to use window or screen text as context. Selection-only mode works without it.'],
   ['Choose a model',()=> 'Margin can use Apple Intelligence or an installed local Ollama model. Enable Apple Intelligence in System Settings if needed.'],
-  ['Window size',()=> 'Choose a comfortable size for new Margin windows.'],
+  ['Window size',()=> 'Resize the empty note and its response separately. Done saves both sizes.'],
   ['Try it',()=>`Select text in another app, then press ${chord(bindings.toggle)}. Ask a question to start a note.`]
 ]
 function drawOnboarding(){
@@ -1325,6 +1330,7 @@ function drawOnboarding(){
   action.textContent=onboardStep===1?'Open accessibility settings':'Open screen settings'
   $('#onboardBack').hidden=onboardStep===0
   $('#startTour').hidden=onboardStep!==onboardSteps.length-1
+  $('#onboardNext').hidden=onboardStep===4
   $('#onboardNext').textContent=onboardStep===onboardSteps.length-1?'Done':'Continue'
 }
 async function refreshOnboarding(){
@@ -1355,6 +1361,12 @@ sampleHeader.inert=true
 for(const item of sampleHeader.querySelectorAll('[id]'))item.removeAttribute('id')
 $('.sizeSample').prepend(sampleHeader)
 let sizePickerBusy=false, sizePickerFromSetup=false
+$('#sizeAnswerBody').append(md('Water **expands** as it freezes.\n\nThat makes ice less dense than water.'))
+$('#sizeAnswerTools').append(answerTools({answer:'Water **expands** as it freezes.'}))
+function showSizeState(state){$('#sizeAnswer').hidden=state!=='response';$('#sizeEmpty').setAttribute('aria-pressed',state==='empty');$('#sizeResponse').setAttribute('aria-pressed',state==='response')}
+async function selectSizeState(state){if(sizePickerBusy)return;sizePickerBusy=true;try{await call('sizePicker',state);showSizeState(state);sizePickerReadout()}catch(e){$('#sizeReadout').textContent=e.message||String(e)}finally{sizePickerBusy=false}}
+$('#sizeEmpty').onclick=()=>selectSizeState('empty')
+$('#sizeResponse').onclick=()=>selectSizeState('response')
 iconLabel($('#sampleBranch'),'branch','Branch')
 iconLabel($('#sampleFloat'),'float','Float')
 function sizePickerReadout(){$('#sizeReadout').textContent=`${innerWidth} × ${innerHeight} pt`}
@@ -1364,7 +1376,7 @@ async function chooseWindowSize(){
   sizePickerFromSetup=onboarding.open&&onboardStep===4
   const openedPrefs=!prefs.open&&!onboarding.open
   if(openedPrefs)await call('settings','open')
-  sizePicker.showModal();sizePickerReadout();sizePickerBusy=true
+  showSizeState('empty');sizePicker.showModal();sizePickerReadout();sizePickerBusy=true
   try{await call('sizePicker','open');sizePickerReadout()}
   catch(e){sizePicker.close();$('#prefError').textContent=e.message||String(e);if(onboarding.open)$('#onboardStatus').textContent=e.message||String(e);if(openedPrefs)await call('settings','close')}
   finally{sizePickerBusy=false}
@@ -1386,7 +1398,7 @@ sizePicker.oncancel=e=>{e.preventDefault();finishSizePicker('cancel')}
 $('#chooseSize').onclick=$('#onboardChooseSize').onclick=chooseWindowSize
 $('#sizeDone').onclick=()=>finishSizePicker('done')
 $('#sizeCancel').onclick=()=>finishSizePicker('cancel')
-$('#sizeReset').onclick=async()=>{if(sizePickerBusy)return;sizePickerBusy=true;try{await call('sizePicker','reset');sizePickerReadout()}catch(e){$('#sizeReadout').textContent=e.message||String(e)}finally{sizePickerBusy=false}}
+$('#sizeReset').onclick=async()=>{if(sizePickerBusy)return;sizePickerBusy=true;try{await call('sizePicker','reset');showSizeState('empty');sizePickerReadout()}catch(e){$('#sizeReadout').textContent=e.message||String(e)}finally{sizePickerBusy=false}}
 const glassInputs={active:$('#glassActive'),inactive:$('#glassInactive')}
 function glassLabels(){
   $('#glassActiveOut').textContent=Math.round(glassInputs.active.value*100)+'%'
