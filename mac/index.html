@@ -336,8 +336,10 @@ function bubbleLabel(){ $('#bubble').textContent=(bubble?'Hide':'Show')+' select
 // A spare pane loads its notes before it is shown. Summon reloads them, since
 // other panes may have saved since, but only while this pane holds no note.
 let warming
+// Spares fetch preferences while hidden, so opening a note does not wait on them.
+let prefetched=null, lastPrefs=null
 function warm(){
-  if(!warming){models();warming=call('load').then(text=>{notes=JSON.parse(text);initialized=true}).catch(e=>{warming=null;throw e})}
+  if(!warming){models();prefetched=call('preferences').catch(()=>null);warming=call('load').then(text=>{notes=JSON.parse(text);initialized=true}).catch(e=>{warming=null;throw e})}
   return warming
 }
 async function summon(context){
@@ -351,7 +353,11 @@ async function summon(context){
   scope=mode.value=context.mode||'selection'
   bubble=context.bubbles!=='no'
   bubbleLabel()
-  applyPreferences(await call('preferences'))
+  const early=prefetched&&await prefetched
+  prefetched=null
+  applyPreferences(early||await call('preferences'))
+  // Refresh after the note is on screen, in case access or settings changed meanwhile.
+  if(early)setTimeout(()=>call('preferences').then(applyPreferences).catch(()=>{}),0)
   if(!localStorage.getItem('marginOnboardingDone')&&!onboarding.open)openOnboarding()
   if(!input.value && (context.quote || !current))reset(context.quote)
   else render()
@@ -1061,6 +1067,7 @@ function displayHint(){
 }
 function applyPreferences(p){
   if(!p?.bindings)return
+  lastPrefs=p
   bindings=p.bindings
   showHint=p.hint
   source.access=p.access?'yes':'no'
@@ -1134,7 +1141,10 @@ async function changeKeys(next){
 }
 async function preferences(){
   menu.hidden=true
-  if(!prefs.open){await call('settings','open');prefs.showModal()}
+  if(!prefs.open){
+    if(lastPrefs)applyPreferences(lastPrefs)
+    await call('settings','open');prefs.showModal()
+  }
   applyPreferences(await call('preferences'))
 }
 

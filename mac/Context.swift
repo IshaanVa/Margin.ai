@@ -94,25 +94,116 @@ func currentTextSelection(_ app: NSRunningApplication, at point: NSPoint? = nil,
     return nil
 }
 
-// Chromium browsers and Electron apps hide their web text from Accessibility until
-// a client asks. Electron documents AXManualAccessibility for this.
-private var electronApps: [pid_t: Bool] = [:]
-func exposeText(_ app: NSRunningApplication) {
-    guard AXIsProcessTrusted(), app != .current else { return }
-    let pid = axPID(app)
-    let ax = AXUIElementCreateApplication(pid)
-    AXUIElementSetMessagingTimeout(ax, 0.12)
-    if ["com.google.Chrome","com.microsoft.edgemac","company.thebrowser.Browser","com.brave.Browser"].contains(app.bundleIdentifier ?? "") {
-        AXUIElementSetAttributeValue(ax, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
-        return
+// Chromium browsers and Electron apps hide their web text from Accessibility until a
+// client asks: Chromium answers to AXEnhancedUserInterface, Electron to AXManualAccessibility.
+// Margin holds the switch only while it can capture in that app: from the moment the app
+// comes forward (or a press in it) while the bubble is on, until another app comes forward,
+// the bubble is turned off or Margin quits. Then it puts back the value it found, so the app
+// stops paying for a full accessibility tree and Chrome's window animations are left alone.
+// Chrome waits about two seconds before honouring the switch, so turning it on only at the
+// highlight would miss the first highlight; the same delay makes a shorter hold pointless.
+// It never turns the switch off while VoiceOver runs. Main thread only.
+final class TextAccess {
+    static let shared = TextAccess()
+    static let chromium: Set<String> = [
+        "com.google.Chrome", "com.google.Chrome.beta", "com.google.Chrome.dev", "com.google.Chrome.canary",
+        "org.chromium.Chromium", "com.microsoft.edgemac", "com.microsoft.edgemac.Beta", "com.microsoft.edgemac.Dev",
+        "company.thebrowser.Browser", "company.thebrowser.dia", "com.brave.Browser", "com.brave.Browser.beta",
+        "com.vivaldi.Vivaldi", "com.operasoftware.Opera", "ai.perplexity.comet"]
+    // How long the switch stays on after the last read once the app is no longer in front.
+    let hold: TimeInterval = 8
+
+    private struct Lease { let attribute: String; let element: AXUIElement; let restore: Bool; let since: Date; var until: Date }
+    private var leases: [pid_t: Lease] = [:]
+    private var electron: [String: Bool] = [:]
+    private var timer: Timer?
+
+    func attribute(for app: NSRunningApplication) -> String? {
+        if Self.chromium.contains(app.bundleIdentifier ?? "") { return "AXEnhancedUserInterface" }
+        guard let url = app.bundleURL else { return nil }
+        let found = electron[url.path] ?? FileManager.default.fileExists(
+            atPath: url.appending(path: "Contents/Frameworks/Electron Framework.framework").path)
+        electron[url.path] = found
+        return found ? "AXManualAccessibility" : nil
     }
-    let electron = electronApps[pid] ?? {
-        let found = app.bundleURL.map { FileManager.default.fileExists(atPath:
-            $0.appending(path: "Contents/Frameworks/Electron Framework.framework").path) } ?? false
-        electronApps[pid] = found
-        return found
-    }()
-    if electron { AXUIElementSetAttributeValue(ax, "AXManualAccessibility" as CFString, kCFBooleanTrue) }
+
+    // Turns text access on if the app needs it. True when it was off until now,
+    // so the app may still be building its tree.
+    @discardableResult func begin(_ app: NSRunningApplication) -> Bool {
+        guard AXIsProcessTrusted(), app != .current, let name = attribute(for: app) else { return false }
+        let pid = axPID(app)
+        guard pid > 0 else { return false }
+        if var lease = leases[pid] {
+            lease.until = Date() + hold
+            leases[pid] = lease
+            // An app that was still launching can drop the switch; set it again.
+            if lease.restore, (axAttribute(lease.element, name) as? Bool) != true {
+                AXUIElementSetAttributeValue(lease.element, name as CFString, kCFBooleanTrue)
+                leases[pid] = Lease(attribute: name, element: lease.element, restore: true, since: Date(), until: lease.until)
+                return true
+            }
+            return Date().timeIntervalSince(lease.since) < 0.3 && lease.restore
+        }
+        let ax = AXUIElementCreateApplication(pid)
+        AXUIElementSetMessagingTimeout(ax, 0.12)
+        let wasOn = (axAttribute(ax, name) as? Bool) == true
+        if !wasOn { AXUIElementSetAttributeValue(ax, name as CFString, kCFBooleanTrue) }
+        leases[pid] = Lease(attribute: name, element: ax, restore: !wasOn, since: Date(), until: Date() + hold)
+        schedule()
+        return !wasOn
+    }
+
+    // Reads through the switch. When it was just turned on, retry briefly while the tree builds.
+    func read<T>(_ app: NSRunningApplication, _ body: () -> T?) -> T? {
+        let fresh = begin(app)
+        var result = body()
+        if result == nil && fresh {
+            for _ in 0..<3 {
+                usleep(60_000)
+                result = body()
+                if result != nil { break }
+            }
+        }
+        if attribute(for: app) != nil, var lease = leases[axPID(app)] {
+            lease.until = Date() + hold
+            leases[axPID(app)] = lease
+        }
+        return result
+    }
+
+    // Another app came forward: give back the switch everywhere else now.
+    func activated(_ app: NSRunningApplication) {
+        let keep = app.processIdentifier
+        for pid in leases.keys where pid != keep { end(pid) }
+        schedule()
+    }
+
+    func endAll() { for pid in Array(leases.keys) { end(pid) } }
+
+    private func end(_ pid: pid_t) {
+        guard let lease = leases.removeValue(forKey: pid) else { return }
+        if lease.restore && !NSWorkspace.shared.isVoiceOverEnabled {
+            AXUIElementSetAttributeValue(lease.element, lease.attribute as CFString, kCFBooleanFalse)
+        }
+    }
+
+    private func schedule() {
+        timer?.invalidate()
+        timer = nil
+        // The front app's switch ends when another app comes forward, not on a timer.
+        let front = NSWorkspace.shared.frontmostApplication.map { axPID($0) }
+        guard let next = leases.filter({ $0.key != front }).map(\.value.until).min() else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: max(0.05, next.timeIntervalSinceNow), repeats: false) { [weak self] _ in
+            guard let self else { return }
+            let now = Date()
+            let front = NSWorkspace.shared.frontmostApplication.map { axPID($0) }
+            for (pid, lease) in self.leases where lease.until <= now && pid != front { self.end(pid) }
+            self.schedule()
+        }
+    }
+
+    // For tests and diagnostics: is the switch held for this app?
+    func holding(_ app: NSRunningApplication) -> Bool { leases[axPID(app)] != nil }
 }
 
 // Some apps draw a highlight that Accessibility cannot read: SwiftUI selectable text
@@ -158,7 +249,7 @@ func unreadableHighlight(_ app: NSRunningApplication, points: [NSPoint]) -> Bool
 }
 
 func selectedText(_ app: NSRunningApplication, at point:NSPoint? = nil) -> String {
-    currentTextSelection(app, at: point)?.text ?? ""
+    TextAccess.shared.read(app) { currentTextSelection(app, at: point) }?.text ?? ""
 }
 
 private func selection(in path:[AXUIElement], pid: pid_t, visited:inout Set<AXUIElement>) -> TextSelection? {

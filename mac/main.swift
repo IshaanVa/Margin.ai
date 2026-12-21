@@ -502,7 +502,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
     }
     static func updateAllGlass() {
         guard let root = NSApp.delegate as? Companion else { return }
-        for pane in [root] + children + [spare].compactMap({ $0 }) { pane.updateGlassAppearance() }
+        for pane in [root] + children + spares { pane.updateGlassAppearance() }
     }
     func evalJS(_ script: String) {
         if Thread.isMainThread { view?.evaluateJavaScript(script) }
@@ -644,15 +644,20 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         bubble.hidesOnDeactivate = false
         bubble.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary]
         if bubbles, AXIsProcessTrusted(), let app = NSWorkspace.shared.frontmostApplication, app != .current {
+            TextAccess.shared.begin(app)
             lastSelection = currentTextSelection(app)
         }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let self else { return }
+            // Hold text access only for the app in front, and only while the bubble can use it.
+            if let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication {
+                TextAccess.shared.activated(app)
+                if self.bubbles { TextAccess.shared.begin(app) }
+            }
             self.dismissBubble()
             guard self.bubbles, AXIsProcessTrusted(), !self.dragged, !self.downModifiers.contains(.shift),
                   let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   app != .current else { return }
-            exposeText(app)
             self.lastSelection = currentTextSelection(app)
         }
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown,.leftMouseDragged,.leftMouseUp,.rightMouseDown,.scrollWheel]) { [weak self] event in
@@ -677,7 +682,8 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                 self.direction = CGPoint(x:1,y:0)
                 self.dragged = false
             }
-            if event.type == .leftMouseDown { exposeText(app) }
+            // A press may start a highlight: let Chromium and Electron apps build their text tree now.
+            if event.type == .leftMouseDown { TextAccess.shared.begin(app) }
             if event.type == .leftMouseUp {
                 self.updateDirection(point)
                 let isDrag = self.dragged && self.maxDragDistance >= 5
@@ -693,7 +699,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.bubbles, AXIsProcessTrusted(),
                   app.isActive, app != .current, !Sharing.shared.isPicking else { return }
-            let current = currentTextSelection(app, at: point, fallback: startPoint)
+            let current = TextAccess.shared.read(app) { currentTextSelection(app, at: point, fallback: startPoint) }
             let previous = self.lastSelection
             self.lastSelection = current
             guard gesture, let area = NSScreen.screens.first(where: { $0.frame.contains(point) })?.visibleFrame else { return }
@@ -734,6 +740,9 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
             else { present(picked,origin:.bubble,point:point) }
         }
     }
+
+    // Give back any text-access switch Margin turned on in other apps.
+    func applicationWillTerminate(_ notification: Notification) { TextAccess.shared.endAll() }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let menu = NSMenu()
@@ -836,7 +845,9 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         if !enabled {
             dismissBubble()
             lastSelection = nil
+            TextAccess.shared.endAll()
         } else if AXIsProcessTrusted(), let app = NSWorkspace.shared.frontmostApplication, app != .current {
+            TextAccess.shared.begin(app)
             lastSelection = currentTextSelection(app)
         }
         publishPreferences()
@@ -977,11 +988,28 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         decisionHandler(.cancel)
     }
 
+    var onLoaded: (() -> Void)?
+    var crashed = false
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         ready = true
         applyFill()
+        crashed = false
+        if let done = onLoaded { onLoaded = nil; done() }
         if summoned { deliver() } else { evalJS("warm()") }
         if openSettingsWhenReady { openSettingsWhenReady = false; evalJS("preferences()") }
+    }
+
+    // A spare whose page process died is dropped; a pane in use reloads its page.
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        ready = false
+        if Self.spares.contains(where: { $0 === self }) {
+            crashed = true
+            if let done = onLoaded { onLoaded = nil; done() }
+            Self.spares.removeAll { $0 === self }
+            teardown()
+        } else {
+            webView.reload()
+        }
     }
 
     var summoned = false
@@ -1006,25 +1034,81 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         openComment(text,point:point)
     }
 
-    // One hidden pane with its page already loaded, so a new note appears at once.
-    static var spare: Companion?
+    // Hidden panes with their pages already loaded, so notes and branches appear at once,
+    // even several in a row. Each costs about 40 MB (one WebContent process), so the pool
+    // holds at most two, trims to one after ten idle minutes and empties under memory pressure.
+    static var spares: [Companion] = []
+    static let poolSize = 2
+    static var poolTarget = poolSize
+    static var refilling = false
+    static var lastTake = Date()
+    static var pressure: DispatchSourceMemoryPressure?
+    static var trimTimer: Timer?
+
     static func takePane() -> Companion {
-        let pane = spare ?? {
+        // Prefer a spare whose page has finished loading.
+        let index = spares.firstIndex { $0.ready && !$0.crashed } ?? spares.firstIndex { !$0.crashed }
+        let pane = index.map { spares.remove(at: $0) } ?? {
             let fresh = Companion()
             fresh.setupPanel()
             return fresh
         }()
-        spare = nil
         children.append(pane)
-        // Build the next spare after the open animation so it cannot cost a frame.
+        lastTake = Date()
+        poolTarget = poolSize
+        // Refill after the open animation so building a pane cannot cost a frame.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { prewarm() }
         return pane
     }
+
+    // Builds one spare at a time, each after the previous page has loaded.
     static func prewarm() {
-        guard spare == nil else { return }
+        spares.removeAll { $0.crashed }
+        guard !refilling, spares.count < poolTarget else { return }
+        refilling = true
         let pane = Companion()
+        pane.onLoaded = {
+            refilling = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { prewarm() }
+        }
         pane.setupPanel()
-        spare = pane
+        spares.append(pane)
+        // If the page never finishes loading, stop waiting so the pool can still refill.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak pane] in
+            if refilling, pane?.ready != true { refilling = false }
+        }
+        watchMemory()
+    }
+
+    static func trimPool(to count: Int) {
+        poolTarget = count
+        while spares.count > count {
+            let pane = spares.removeLast()
+            pane.teardown()
+        }
+        if spares.isEmpty { refilling = false }
+    }
+
+    static func watchMemory() {
+        guard pressure == nil else { return }
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        source.setEventHandler { trimPool(to: 0) }
+        source.resume()
+        pressure = source
+        trimTimer = Timer.scheduledTimer(withTimeInterval: 120, repeats: true) { _ in
+            if Date().timeIntervalSince(lastTake) > 600, spares.count > 1 { trimPool(to: 1) }
+        }
+    }
+
+    // Releases a pane's page and the WebContent process behind it.
+    func teardown() {
+        onLoaded = nil
+        view.stopLoading()
+        view.navigationDelegate = nil
+        view.configuration.userContentController.removeScriptMessageHandler(forName: "margin", contentWorld: .page)
+        panel.orderOut(nil)
+        panel.contentView = nil
+        glass = nil
     }
 
     func openComment(_ text: String, origin:Origin = .shortcut, point:CGPoint? = nil) {
