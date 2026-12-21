@@ -52,9 +52,27 @@ private func isTextInputRole(_ role: String?) -> Bool {
     role == kAXTextFieldRole || role == kAXTextAreaRole || role == "AXSearchField" || role == kAXComboBoxRole
 }
 
+// Launch Services can return a record whose processIdentifier is -1 (seen with TextEdit
+// on macOS 27). Accessibility rejects every call for that pid, so find the real process
+// from the element under the pointer or the app's frontmost window.
+func axPID(_ app: NSRunningApplication, at point: NSPoint? = nil) -> pid_t {
+    guard app.processIdentifier <= 0, let name = app.localizedName,
+          let top = NSScreen.screens.first?.frame.maxY else { return app.processIdentifier }
+    let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+    let owners = windows.compactMap { w -> pid_t? in
+        guard w["kCGWindowOwnerName"] as? String == name, w["kCGWindowLayer"] as? Int == 0 else { return nil }
+        return w["kCGWindowOwnerPID"] as? pid_t
+    }
+    let p = point ?? NSEvent.mouseLocation
+    var hit: AXUIElement?, owner: pid_t = 0
+    if AXUIElementCopyElementAtPosition(AXUIElementCreateSystemWide(), Float(p.x), Float(top - p.y), &hit) == .success,
+       let hit, AXUIElementGetPid(hit, &owner) == .success, owners.contains(owner) { return owner }
+    return owners.first ?? app.processIdentifier
+}
+
 func currentTextSelection(_ app: NSRunningApplication, at point: NSPoint? = nil, fallback: NSPoint? = nil) -> TextSelection? {
     guard AXIsProcessTrusted(), app != .current else { return nil }
-    let pid = app.processIdentifier
+    let pid = axPID(app, at: point ?? fallback)
     let ax = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(ax, 0.15)
     var visited = Set<AXUIElement>()
@@ -74,6 +92,69 @@ func currentTextSelection(_ app: NSRunningApplication, at point: NSPoint? = nil,
         }
     }
     return nil
+}
+
+// Chromium browsers and Electron apps hide their web text from Accessibility until
+// a client asks. Electron documents AXManualAccessibility for this.
+private var electronApps: [pid_t: Bool] = [:]
+func exposeText(_ app: NSRunningApplication) {
+    guard AXIsProcessTrusted(), app != .current else { return }
+    let pid = axPID(app)
+    let ax = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(ax, 0.12)
+    if ["com.google.Chrome","com.microsoft.edgemac","company.thebrowser.Browser","com.brave.Browser"].contains(app.bundleIdentifier ?? "") {
+        AXUIElementSetAttributeValue(ax, "AXEnhancedUserInterface" as CFString, kCFBooleanTrue)
+        return
+    }
+    let electron = electronApps[pid] ?? {
+        let found = app.bundleURL.map { FileManager.default.fileExists(atPath:
+            $0.appending(path: "Contents/Frameworks/Electron Framework.framework").path) } ?? false
+        electronApps[pid] = found
+        return found
+    }()
+    if electron { AXUIElementSetAttributeValue(ax, "AXManualAccessibility" as CFString, kCFBooleanTrue) }
+}
+
+// Some apps draw a highlight that Accessibility cannot read: SwiftUI selectable text
+// exposes no selection attributes, and an app's AX can stop answering altogether.
+// A drag or multi-click over text there still earns the bubble; clicking it copies.
+func unreadableHighlight(_ app: NSRunningApplication, points: [NSPoint]) -> Bool {
+    guard AXIsProcessTrusted(), app != .current, let top = NSScreen.screens.first?.frame.maxY else { return false }
+    let pid = axPID(app, at: points.first)
+    let ax = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(ax, 0.15)
+    let textRoles: Set<String> = [kAXStaticTextRole, kAXTextAreaRole, kAXTextFieldRole, "AXHeading", "AXLink"]
+    for point in points {
+        var hit: AXUIElement?
+        let status = AXUIElementCopyElementAtPosition(ax, Float(point.x), Float(top - point.y), &hit)
+        if status == .success, let hit {
+            AXUIElementSetMessagingTimeout(hit, 0.12)
+            guard textRoles.contains(axAttribute(hit, kAXRoleAttribute) as? String ?? ""),
+                  axAttribute(hit, kAXSubroleAttribute) as? String != "AXSecureTextField" else { continue }
+            // If anything on the path can report a selection, AX already answered: nothing is selected.
+            var element = hit, reportable = false
+            for _ in 0..<8 {
+                var names: CFArray?
+                AXUIElementCopyAttributeNames(element, &names)
+                let list = names as? [String] ?? []
+                if list.contains(kAXSelectedTextRangeAttribute) || list.contains("AXSelectedTextMarkerRange") { reportable = true; break }
+                guard let parent = axAttribute(element, kAXParentAttribute), CFGetTypeID(parent) == AXUIElementGetTypeID() else { break }
+                element = parent as! AXUIElement
+            }
+            if !reportable { return true }
+        } else if status != .noValue && status != .success {
+            // The app's AX is not answering. Allow it, but never for a title-bar drag.
+            let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+            let y = top - point.y
+            let inBody = windows.contains { w in
+                guard w["kCGWindowOwnerPID"] as? Int32 == pid, w["kCGWindowLayer"] as? Int == 0,
+                      let b = w["kCGWindowBounds"] as? NSDictionary, let r = CGRect(dictionaryRepresentation: b) else { return false }
+                return r.contains(CGPoint(x: point.x, y: y)) && y > r.minY + 32
+            }
+            if inBody { return true }
+        }
+    }
+    return false
 }
 
 func selectedText(_ app: NSRunningApplication, at point:NSPoint? = nil) -> String {
@@ -330,7 +411,8 @@ struct Library {
 @MainActor
 func copySelection(_ app:NSRunningApplication) async -> String {
     guard AXIsProcessTrusted(), CGPreflightPostEventAccess(), app.isActive, app != .current else { return "" }
-    let ax = AXUIElementCreateApplication(app.processIdentifier)
+    let pid = axPID(app)
+    let ax = AXUIElementCreateApplication(pid)
     AXUIElementSetMessagingTimeout(ax,0.15)
     if let field = axAttribute(ax,kAXFocusedUIElementAttribute), CFGetTypeID(field) == AXUIElementGetTypeID(),
        selectionPath(field as! AXUIElement) == nil { return "" }
@@ -340,7 +422,7 @@ func copySelection(_ app:NSRunningApplication) async -> String {
     for down in [true,false] {
         guard let event = CGEvent(keyboardEventSource:nil,virtualKey:8,keyDown:down) else { return "" }
         event.flags = .maskCommand
-        event.postToPid(app.processIdentifier)
+        event.postToPid(pid)
     }
     for _ in 0..<30 {
         try? await Task.sleep(for:.milliseconds(30))

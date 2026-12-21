@@ -612,6 +612,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
             guard self.bubbles, AXIsProcessTrusted(), !self.dragged, !self.downModifiers.contains(.shift),
                   let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
                   app != .current else { return }
+            exposeText(app)
             self.lastSelection = currentTextSelection(app)
         }
         monitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown,.leftMouseDragged,.leftMouseUp,.rightMouseDown,.scrollWheel]) { [weak self] event in
@@ -636,12 +637,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                 self.direction = CGPoint(x:1,y:0)
                 self.dragged = false
             }
-            if event.type == .leftMouseDown, AXIsProcessTrusted(),
-               ["com.google.Chrome","com.microsoft.edgemac","company.thebrowser.Browser","com.brave.Browser"].contains(app.bundleIdentifier ?? "") {
-                let ax = AXUIElementCreateApplication(app.processIdentifier)
-                AXUIElementSetMessagingTimeout(ax,0.12)
-                AXUIElementSetAttributeValue(ax,"AXEnhancedUserInterface" as CFString,kCFBooleanTrue)
-            }
+            if event.type == .leftMouseDown { exposeText(app) }
             if event.type == .leftMouseUp {
                 self.updateDirection(point)
                 let isDrag = self.dragged && self.maxDragDistance >= 5
@@ -660,10 +656,15 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
             let current = currentTextSelection(app, at: point, fallback: startPoint)
             let previous = self.lastSelection
             self.lastSelection = current
-            guard gesture, let current, current != previous,
-                  let area = NSScreen.screens.first(where: { $0.frame.contains(point) })?.visibleFrame else { return }
-            self.bubble.contentView?.toolTip = "Ask Margin · Right-click to turn off"
-            self.pendingSelection = (app.processIdentifier, current.text, point)
+            guard gesture, let area = NSScreen.screens.first(where: { $0.frame.contains(point) })?.visibleFrame else { return }
+            if let current {
+                guard current != previous else { return }
+            } else {
+                guard unreadableHighlight(app, points: [point, startPoint].compactMap { $0 }) else { return }
+            }
+            self.bubble.contentView?.toolTip = current == nil ? "Ask Margin (copies the highlight) · Right-click to turn off"
+                : "Ask Margin · Right-click to turn off"
+            self.pendingSelection = (app.processIdentifier, current?.text ?? "", point)
             self.pop(at:point,in:area)
             let expiry = DispatchWorkItem { [weak self] in self?.dismissBubble() }
             self.selectionWork = expiry
