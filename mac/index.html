@@ -161,7 +161,8 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 #prefs .pref-header:hover{color:var(--wine)}
 #prefs .pref-header:focus-visible{outline:2px solid var(--wine);outline-offset:-2px}
 #prefs .pref-inner::after{content:"";display:block;height:10px}
-#prefs .pref-header::before{content:'';width:20px;height:20px;flex:none;background:currentColor;-webkit-mask:var(--sym) center/20px 20px no-repeat;mask:var(--sym) center/20px 20px no-repeat}
+#chooseSize{display:inline-flex;align-items:center;gap:6px}
+#chooseSize::before,#prefs .pref-header::before{content:'';width:20px;height:20px;flex:none;background:currentColor;-webkit-mask:var(--sym) center/20px 20px no-repeat;mask:var(--sym) center/20px 20px no-repeat}
 #prefs .pref-header::after{content:'›';margin-left:auto;font-size:20px;transform:rotate(0deg);transition:transform var(--d-fast) var(--e-out)}
 #prefs .pref-header[aria-expanded=true]::after{transform:rotate(90deg)}
 #prefs .pref-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--d-fast) var(--e-out)}
@@ -284,8 +285,6 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <div id="prefMain">
 <div class="sticky"><div class="row"><h2 id="prefTitle">Settings</h2><button id="done">Done</button></div><small id="prefError" role="status"></small></div>
 <section data-pane="general" aria-labelledby="pref-toggle-general">
-<div class="row grp"><h3>New windows</h3><small id="winSizeNote" style="margin:0"></small></div>
-<div class="row"><button id="chooseSize" type="button">Choose window size…</button></div>
 <div class="row grp"><h3>Branches</h3></div>
 <div class="row"><label for="branchSurface">Branch layout</label><select id="branchSurface"><option value="canvas">Canvas window</option><option value="screen">Screen floaters</option></select></div>
 <small>Open branches inside an expandable canvas window or as linked floating notes on screen. Option-click Branch (or use the secondary action) to switch once.</small>
@@ -293,6 +292,7 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <div class="row"><button id="openOnboarding">Open setup guide</button><button id="replayTour">Take a quick tour</button></div>
 </section>
 <section id="glassSection" data-pane="appearance" aria-labelledby="pref-toggle-appearance">
+<div class="row"><button id="chooseSize" type="button">Window size…</button><small id="winSizeNote" style="margin:0"></small></div>
 <div class="row grp"><h3>Window opacity</h3><button id="resetGlass" type="button">Reset</button></div>
 <label class="slider"><span class="row"><span>Active window opacity</span><output id="glassActiveOut"></output></span><input id="glassActive" type="range" step="0.01"></label>
 <label class="slider"><span class="row"><span>Inactive window opacity</span><output id="glassInactiveOut"></output></span><input id="glassInactive" type="range" step="0.01"></label>
@@ -1362,9 +1362,11 @@ window.addEventListener('resize',()=>{if(sizePicker.open)sizePickerReadout()})
 async function chooseWindowSize(){
   if(sizePicker.open||sizePickerBusy)return
   sizePickerFromSetup=onboarding.open&&onboardStep===4
+  const openedPrefs=!prefs.open&&!onboarding.open
+  if(openedPrefs)await call('settings','open')
   sizePicker.showModal();sizePickerReadout();sizePickerBusy=true
   try{await call('sizePicker','open');sizePickerReadout()}
-  catch(e){sizePicker.close();$('#prefError').textContent=e.message||String(e);if(onboarding.open)$('#onboardStatus').textContent=e.message||String(e)}
+  catch(e){sizePicker.close();$('#prefError').textContent=e.message||String(e);if(onboarding.open)$('#onboardStatus').textContent=e.message||String(e);if(openedPrefs)await call('settings','close')}
   finally{sizePickerBusy=false}
 }
 async function finishSizePicker(action){
@@ -1375,6 +1377,7 @@ async function finishSizePicker(action){
     applyPreferences(updated)
     if(onboarding.open)onboardPrefs=updated
     sizePicker.close()
+    if(!prefs.open&&!onboarding.open)await call("settings","close")
     if(action==='done'&&sizePickerFromSetup&&onboarding.open&&onboardStep===4){onboardStep++;drawOnboarding()}
   }catch(e){if(onboarding.open)$('#onboardStatus').textContent=e.message||String(e);else $('#prefError').textContent=e.message||String(e)}
   finally{sizePickerBusy=false}
@@ -1466,7 +1469,7 @@ $('#mAdd').onclick=async()=>{
 $('#defaultModel').onchange=async e=>{try{await call('modelDefault',e.target.value);if(modelInfo)modelInfo.default=e.target.value}catch(err){error(err)}}
 // SF Symbols beside each "…" menu item, drawn natively and tinted with the text colour.
 const MENU_SYMBOLS={config:'gearshape',paste:'doc.on.clipboard',bubble:'text.cursor',remove:'trash',quit:'power'}
-const PAGE_SYMBOLS={...MENU_SYMBOLS,...Object.fromEntries(PREF_PANES.map(([id,,symbol])=>['pref-toggle-'+id,symbol]))}
+const PAGE_SYMBOLS={...MENU_SYMBOLS,'chooseSize':'arrow.up.left.and.arrow.down.right',...Object.fromEntries(PREF_PANES.map(([id,,symbol])=>['pref-toggle-'+id,symbol]))}
 call('symbols',JSON.stringify([...new Set(Object.values(PAGE_SYMBOLS))])).then(masks=>{
   for(const [id,name] of Object.entries(PAGE_SYMBOLS))if(masks?.[name])$('#'+id).style.setProperty('--sym',`url("${masks[name]}")`)
 }).catch(()=>{})

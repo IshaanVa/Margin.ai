@@ -861,6 +861,11 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         status.autoenablesItems = false
         status.addItem(withTitle: "New Note", action: #selector(newNote), keyEquivalent: "").target = self
         status.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: "").target = self
+        let sizing = status.addItem(withTitle: "Window size…", action: #selector(openSizing), keyEquivalent: "")
+        sizing.target = self
+        if #available(macOS 27, *) { sizing.preferredImageVisibility = .visible }
+        sizing.image = NSImage(systemSymbolName: "arrow.up.left.and.arrow.down.right", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
         status.addItem(withTitle: "Take a Quick Tour…", action: #selector(openTour), keyEquivalent: "").target = self
         dreamMenuItem = status.addItem(withTitle: "Dream now", action: #selector(dreamNow), keyEquivalent: "")
         dreamMenuItem?.target = self
@@ -900,13 +905,13 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
 
     @objc func newNote() { openComment("") }
 
-    @objc func openTour() { openGuide(tour: true) }
-    @objc func openSettings() { openGuide(tour: false) }
-    func openGuide(tour: Bool) {
+    @objc func openTour() { openGuide("openTour()") }
+    @objc func openSettings() { openGuide("preferences()") }
+    @objc func openSizing() { openGuide("chooseWindowSize()") }
+    func openGuide(_ script: String) {
         let target = ([self] + Self.children).first { $0.panel.isKeyWindow } ?? self
-        if !target.panel.isVisible { target.present("", origin: tour ? .service : .shortcut) }
+        if !target.panel.isVisible { target.present("", origin: .service) }
         target.panel.makeKeyAndOrderFront(nil)
-        let script = tour ? "openTour()" : "preferences()"
         if target.ready { target.evalJS(script) }
         else { target.pendingGuide = script }
     }
