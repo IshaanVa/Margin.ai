@@ -146,6 +146,9 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 #onboarding .row{justify-content:space-between;gap:8px} #onboarding button{padding:7px 10px;background:var(--bg);color:var(--wine)}
 #onboarding .progress{font-size:11px;color:var(--sub)} #onboarding [hidden]{display:none!important}
 #attach{font-size:12px;padding:3px 10px;color:var(--wine)}
+#profile{display:block;width:100%;margin-top:8px;font-size:13px;line-height:1.45;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+#profile:focus{border-color:var(--wine)}
+#dreamStatus.error{color:var(--wine)}
 /* Branch and Float icons: same 1.7 stroke on a 24 grid as the header icons, drawn in currentColor. */
 .branchRow button{display:inline-flex;align-items:center;gap:5px}
 .ico{position:static;flex:none;width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
@@ -180,6 +183,11 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <div class="row"><button id="useCurrentSize" type="button">Use current window size</button><button id="resetSize" type="button">Reset</button></div>
 <div class="row" style="margin-top:10px"><label for="branchSurface">Branch layout</label><select id="branchSurface"><option value="canvas">Canvas window</option><option value="screen">Screen floaters</option></select></div>
 <small>Open branches inside an expandable canvas window or as linked floating notes on screen. Option-click Branch (or use the secondary action) to switch once.</small></section>
+<section id="dreamSection"><label class="row"><h2>Learning profile</h2><input id="dreaming" type="checkbox" aria-label="Dream about how I learn"></label>
+<small>While your Mac is idle, at most once a day, Margin dreams: it looks at how you asked and clarified (never what about) and updates this profile. Answers follow it. Turning this off stops learning; Reset clears it.</small>
+<textarea id="profile" rows="5" maxlength="1200" aria-label="Learning profile" placeholder="Nothing learned yet. You can also write your own lines, like “- Give an example before the formal version.”"></textarea>
+<small id="dreamStatus" role="status"></small>
+<div class="row"><button id="dreamNow" type="button">Dream now</button><button id="saveProfile" type="button">Save</button><button id="resetProfile" type="button">Reset</button></div></section>
 <section><div class="row"><h2>Shortcuts</h2><button id="resetKeys">Reset</button></div>
 <small>Click a shortcut and press a modifier with a letter or number. Only the first shortcut works outside Margin.</small>
 <div id="keys"></div></section><section><button id="openOnboarding">Open setup guide</button></section></dialog>
@@ -218,13 +226,13 @@ async function models(){
   for(const name of installed)model.add(new Option(name.replace(/:latest$/,''),name))
   model.value=installed.includes(previous)?previous:''
 }
-const main=$('main'), input=$('textarea'), form=$('form'), menu=$('nav')
+const main=$('main'), input=$('form textarea'), form=$('form'), menu=$('nav')
 let notes=[], current, parentNote, source={}, quote='', busy=false, historyOpen=false, initialized=false
 let streamID='', streamText='', streamStage='', streamStopped=false
 function streamUpdate(id,text){if(id!==streamID||streamStopped)return;const first=!streamText;streamText=text;drawPending();if(first)sizePanel()}
 function drawPending(){
   if(!busy||!queue.length)return
-  const stop=el('button','Stop');stop.type='button';stop.onclick=()=>{streamStopped=true;streamStage='Stopping…';drawPending();call('stop',streamID)}
+  const stop=el('button','Stop');stop.type='button';stop.onclick=()=>{logSignal({kind:'stop',length:streamText.length<200?'early':streamText.length<700?'mid':'late',styles:stylesOf(streamText)});streamStopped=true;streamStage='Stopping…';drawPending();call('stop',streamID)}
   pending.replaceChildren(el('strong',queue[0].question),el('small',streamStopped?'Stopping…':streamText?'Answering…':streamStage),...(streamText?[el('p',streamText)]:[]),stop)
 }
 input.oninput=occupancy
@@ -602,9 +610,44 @@ form.onsubmit=e=>{
   if(!busy)respond()
   else drawPending()
 }
+// Dreaming: tag how a question asks, never what about. See docs/dreaming.md.
+const ASKS={
+  example:/\b(examples?|e\.g\.|for instance|concrete(ly)?|show me|walk me through|demonstrate)\b/,
+  simpler:/\b(simpl(er|y|ify)|plain(er)? (english|words|terms)|eli5|like i'?m (5|five)|layman|easier|dumb(ed)? (it )?down)\b/,
+  shorter:/\b(shorter|tl;?dr|briefly|in short|summar(y|ize|ise)|one sentence|concise)\b/,
+  intuition:/\b(intuit\w*|why (does|is|do|would|did|are)|big picture|the point of|what does (that|this|it) mean|feel for)\b/,
+  analogy:/\b(analog\w*|metaphor|compare it|real[- ]world|everyday)\b/,
+  formal:/\b(formal(ly)?|rigou?r\w*|proofs?|prove|deriv\w*|equations?|formulas?|define|definitions?|precise(ly)?|mathematical(ly)?)\b/,
+  step:/\b(steps?|skipp?\w*|how did (you|we) get|where did|in between|missing|fill in|follows? from|jump(ed)?)\b/,
+  deeper:/\b(more detail|go deeper|deeper|elaborate|expand|tell me more|more about|in depth)\b/,
+  missed:/(^\s*(no|huh)\b|\bwrong\b|not what i|that'?s not|doesn'?t make sense|still (don'?t|confus\w*|lost)|\bconfus\w*|\blost\b|didn'?t (help|answer|get)|you missed|makes no sense)/
+}
+const CLARIFY=new Set(['example','simpler','shorter','intuition','analogy','formal','step','missed'])
+function asksOf(question){
+  const q=question.toLowerCase(), tags=Object.keys(ASKS).filter(k=>ASKS[k].test(q))
+  return tags.length?tags:['other']
+}
+function stylesOf(text=''){
+  const t=text.toLowerCase(), tags=[]
+  if(/for example|e\.g\.|for instance|imagine|suppose/.test(t))tags.push('example')
+  if(/\blike an? |think of|similar to|analog/.test(t))tags.push('analogy')
+  if(/[=∑∫√≤≥]|\bdefin|\bformula|\btheorem|\bequation/.test(t))tags.push('formal')
+  if((text.match(/^\s*(\d+[.)]|[-•*])\s/gm)||[]).length>=2)tags.push('steps')
+  if(text&&text.length<350)tags.push('short')
+  return tags
+}
+function logSignal(signal){call('signal',JSON.stringify(signal)).catch(()=>{})}
+function logQuestion(question,parent){
+  const kind=parentNote||(!current&&source.parentQuestion)?'branch':current&&parent?'followup':'ask'
+  const asks=asksOf(question)
+  const signal={kind,asks,styles:stylesOf(quote||(parent?.replies?.at(-1)?.answer)||parent?.answer||'')}
+  if(kind!=='ask')Object.assign(signal,{engaged:asks.some(a=>CLARIFY.has(a))?'clarify':'extend',quote:!!quote,phrasing:question.slice(0,140)})
+  logSignal(signal)
+}
 async function respond(){
   const {question,choice,turnScope,snapshot}=queue[0]
   const parent=parentNote||focusedNote||current?.items.at(-1)
+  logQuestion(question,parent)
   const prior=buildChain(parent)
   busy=true;call('working','yes')
   streamID=crypto.randomUUID();streamText='';streamStopped=false
@@ -837,6 +880,15 @@ function applyPreferences(p){
     $('#resetSize').disabled=!custom
     $('#onboardSizeReset').hidden=!custom
   }
+  if(typeof p.dreaming==='boolean'){
+    $('#dreaming').checked=p.dreaming
+    if(document.activeElement!==$('#profile'))$('#profile').value=p.profile||''
+    const when=p.lastDream?'Last dreamed '+new Date(p.lastDream*1000).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Has not dreamed yet'
+    const waiting=p.signalCount===1?'1 signal waiting':p.signalCount+' signals waiting'
+    $('#dreamStatus').textContent=p.dreamingNow?'Dreaming…':when+' · '+waiting+(p.dreamError?' · '+p.dreamError:'')
+    $('#dreamStatus').classList.toggle('error',!p.dreamingNow&&!!p.dreamError)
+    $('#dreamNow').disabled=!!p.dreamingNow
+  }
   $('#prefError').textContent=p.warning||''
   displayHint()
   if(initialized)sizePanel()
@@ -925,6 +977,19 @@ $('#branchSurface').onchange=async e=>{try{await call('branchSurface',e.target.v
 $('#showBubble').onchange=async e=>{bubble=e.target.checked;bubbleLabel();try{await call('bubble',bubble?'on':'off')}catch(err){error(err);applyPreferences(await call('preferences'))}}
 $('#bubbleWindow').onchange=async e=>{try{await call('bubbleContext',e.target.checked?'on':'off')}catch(err){error(err);applyPreferences(await call('preferences'))}}
 $('#config').onclick=$('#enable').onclick=preferences
+$('#dreaming').onchange=async e=>{try{await call('dreaming',e.target.checked?'on':'off')}catch(err){error(err)}applyPreferences(await call('preferences'))}
+$('#saveProfile').onclick=async()=>{try{await call('profile',$('#profile').value);$('#profile').blur();applyPreferences(await call('preferences'))}catch(e){$('#prefError').textContent=e.message||String(e)}}
+$('#resetProfile').onclick=async e=>{
+  if(e.target.textContent!=='Confirm reset'){e.target.textContent='Confirm reset';return}
+  e.target.textContent='Reset'
+  await call('profileReset')
+  $('#profile').value=''
+  applyPreferences(await call('preferences'))
+}
+$('#dreamNow').onclick=async()=>{
+  $('#dreamNow').disabled=true;$('#dreamStatus').textContent='Dreaming…'
+  try{applyPreferences(await call('dream'))}catch(e){$('#prefError').textContent=e.message||String(e)}
+}
 $('#resetKeys').onclick=()=>changeKeys(null)
 $('#done').onclick=()=>prefs.close()
 prefs.onclose=async()=>{recording='';if(onboarding.open||onboardOpening)return;await call('settings','close');sizePanel();input.focus()}

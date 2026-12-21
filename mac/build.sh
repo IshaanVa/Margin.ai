@@ -11,7 +11,7 @@ if [[ -n "$previous" && -z "$identity" ]]; then
     exit 1
 fi
 mkdir -p "$app/Contents/"{MacOS,Resources}
-swiftc -target "$(uname -m)-apple-macos26.0" main.swift Context.swift Pin.swift Commands.swift Sharing.swift -o "$app/Contents/MacOS/Margin"
+swiftc -target "$(uname -m)-apple-macos26.0" main.swift Context.swift Pin.swift Commands.swift Sharing.swift Dreaming.swift -o "$app/Contents/MacOS/Margin"
 cp index.html "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <plist version="1.0"><dict>

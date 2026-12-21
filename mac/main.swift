@@ -714,8 +714,11 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         NSApp.mainMenu = menu
         let status = NSMenu()
         status.delegate = self
+        status.autoenablesItems = false
         status.addItem(withTitle: "New Note", action: #selector(newNote), keyEquivalent: "").target = self
         status.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: "").target = self
+        dreamMenuItem = status.addItem(withTitle: "Dream now", action: #selector(dreamNow), keyEquivalent: "")
+        dreamMenuItem?.target = self
         let bubbleToggle = status.addItem(withTitle: "Show selection bubble", action: #selector(toggleBubbleMenu(_:)), keyEquivalent: "")
         bubbleToggle.target = self
         bubbleToggle.state = bubbles ? .on : .off
@@ -740,6 +743,11 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         item.button?.toolTip = "Margin Anywhere"
         present("")
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { Self.prewarm() }
+        Dreaming.shared.onChange = { [weak self] in
+            self?.menuNeedsUpdate(status)
+            self?.publishPreferences()
+        }
+        Dreaming.shared.start { [weak self] in ([self].compactMap { $0 } + Companion.children).contains { $0.working } }
     }
 
 
@@ -763,7 +771,14 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         target.evalJS("document.getElementById('hide').click()")
     }
 
+    var dreamMenuItem: NSMenuItem?
+    @objc func dreamNow() {
+        Task { @MainActor in await Dreaming.shared.dream() }
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
+        dreamMenuItem?.title = Dreaming.shared.running ? "Dreaming…" : "Dream now"
+        dreamMenuItem?.isEnabled = !Dreaming.shared.running
         bubbleMenuItem?.state = bubbles ? .on : .off
         loginMenuItem?.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
@@ -834,7 +849,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                 "windowMinHeight":WindowSize.heightRange.lowerBound,
                 "windowMaxHeight":WindowSize.heightRange.upperBound,
                 "accessPane":ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
-                    ? "Device Control and Data Access" : "Accessibility"]
+                    ? "Device Control and Data Access" : "Accessibility"].merging(Dreaming.shared.preferences) { a, _ in a }
     }
 
     func publishPreferences() {
@@ -1348,6 +1363,8 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                 if text == answerID { answerTask?.cancel() }
             case "ask":
                 let model = data["model"] ?? "", id = data["id"] ?? ""
+                let system = Dreaming.shared.instructions(studyInstructions)
+                UserDefaults.standard.set(model, forKey: "lastModel")
                 answerTask?.cancel()
                 answerID = id
                 answerTask = Task { @MainActor [self] in
@@ -1356,7 +1373,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                             guard let self, self.answerID == id, !Task.isCancelled else { return }
                             self.callJS("streamUpdate(id, text)", arguments:["id":id,"text":value])
                         }
-                        let result = try await (model.isEmpty ? streamAnswer(text, onUpdate:update) : LocalModels.stream(text, model:model, onUpdate:update))
+                        let result = try await (model.isEmpty ? streamAnswer(text, system:system, onUpdate:update) : LocalModels.stream(text, model:model, system:system, onUpdate:update))
                         respond(result,nil)
                     } catch { respond(nil,error.localizedDescription) }
                     if self.answerID == id { self.answerTask = nil; self.answerID = "" }
@@ -1385,6 +1402,18 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                     }
                 }
 
+            case "signal": Dreaming.shared.log(text)
+            case "dreaming":
+                Dreaming.shared.enabled = text == "on"
+                publishPreferences()
+            case "profile": Dreaming.shared.save(text)
+            case "profileReset": Dreaming.shared.reset()
+            case "dream":
+                Task { @MainActor in
+                    await Dreaming.shared.dream()
+                    respond(try? self.preferences(), nil)
+                }
+                return
             case "trusted": respond(AXIsProcessTrusted(),nil); return
             case "minimize":
                 panel.orderOut(nil)

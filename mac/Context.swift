@@ -214,13 +214,13 @@ enum LocalModels {
             return name
         }
     }
-    static func ask(_ prompt: String, model: String) async throws -> String {
+    static func ask(_ prompt: String, model: String, system: String = studyInstructions) async throws -> String {
         guard await installed().contains(model) else { throw failure("Start Ollama or choose Apple Intelligence.") }
         var request = URLRequest(url: base.appending(path: "chat"), timeoutInterval: 180)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         let body: [String:Any] = ["model":model,"stream":false,"messages":[
-            ["role":"system","content":studyInstructions],["role":"user","content":prompt]]]
+            ["role":"system","content":system],["role":"user","content":prompt]]]
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, _) = try await URLSession.shared.data(for: request)
         guard let result = try JSONSerialization.jsonObject(with: data) as? [String:Any],
@@ -232,14 +232,14 @@ enum LocalModels {
     }
 
     // onUpdate receives the complete answer so far. Cancel the calling Task to stop.
-    static func stream(_ prompt: String, model: String, onUpdate: @MainActor (String) -> Void) async throws -> String {
+    static func stream(_ prompt: String, model: String, system: String = studyInstructions, onUpdate: @MainActor (String) -> Void) async throws -> String {
         guard await installed().contains(model) else { throw failure("Start Ollama or choose Apple Intelligence.") }
         try Task.checkCancellation()
         var request = URLRequest(url: base.appending(path: "chat"), timeoutInterval: 180)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: ["model":model,"stream":true,"messages":[
-            ["role":"system","content":studyInstructions],["role":"user","content":prompt]]])
+            ["role":"system","content":system],["role":"user","content":prompt]]])
         let (bytes, response) = try await URLSession.shared.bytes(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
             throw failure("Ollama could not answer. Try another model.")
@@ -267,11 +267,11 @@ enum LocalModels {
 }
 
 // Foundation Models emits snapshots, matching LocalModels.stream's callback contract.
-func streamAnswer(_ prompt: String, onUpdate: @MainActor (String) -> Void) async throws -> String {
+func streamAnswer(_ prompt: String, system: String = studyInstructions, onUpdate: @MainActor (String) -> Void) async throws -> String {
     guard SystemLanguageModel.default.isAvailable else {
         throw failure("Enable Apple Intelligence in System Settings and wait for the model to download.")
     }
-    let session = LanguageModelSession(instructions: studyInstructions)
+    let session = LanguageModelSession(instructions: system)
     var text = ""
     for try await snapshot in session.streamResponse(to: prompt) {
         try Task.checkCancellation()
