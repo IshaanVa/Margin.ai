@@ -363,6 +363,46 @@ func streamAnswer(_ prompt: String, system: String = studyInstructions, onUpdate
     return text
 }
 
+// The page shows model failures as "kind|message": a short plain sentence plus a kind
+// that picks its actions. Kinds: stopped, timeout, offline, ollama, apple, model.
+func describeFailure(_ error: Error) -> String {
+    if error is CancellationError { return "stopped|Stopped." }
+    if let url = error as? URLError {
+        switch url.code {
+        case .cancelled: return "stopped|Stopped."
+        case .timedOut: return "timeout|The model took too long to answer."
+        case .notConnectedToInternet, .networkConnectionLost, .dataNotAllowed, .internationalRoamingOff:
+            return "offline|You're offline, so the model couldn't be reached."
+        case .cannotConnectToHost, .cannotFindHost:
+            return "ollama|Ollama isn't running. Open Ollama, or switch to Apple Intelligence."
+        default: break
+        }
+    }
+    if let generation = error as? LanguageModelSession.GenerationError {
+        switch generation {
+        case .assetsUnavailable:
+            return "apple|Apple Intelligence isn't ready. Turn it on in System Settings and let it finish downloading."
+        case .exceededContextWindowSize:
+            return "model|That's too much text for this model. Choose Selection only or ask something shorter."
+        case .guardrailViolation, .refusal:
+            return "model|Apple Intelligence declined to answer. Rephrase the question or switch models."
+        case .rateLimited, .concurrentRequests:
+            return "model|Apple Intelligence is busy. Retry in a moment."
+        case .unsupportedLanguageOrLocale:
+            return "model|Apple Intelligence doesn't support this language yet. Switch models."
+        default: break
+        }
+    }
+    let text = error.localizedDescription
+    if text.hasPrefix("Enable Apple Intelligence") {
+        return "apple|Apple Intelligence isn't available. Turn it on in System Settings, or switch to a local model."
+    }
+    if text.hasPrefix("Start Ollama") {
+        return "ollama|Ollama isn't running or doesn't have this model. Open Ollama, or switch to Apple Intelligence."
+    }
+    return "model|The model couldn't answer. " + String(text.prefix(160))
+}
+
 func failure(_ message: String) -> NSError {
     NSError(domain:"Margin",code:1,userInfo:[NSLocalizedDescriptionKey:message])
 }

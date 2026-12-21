@@ -49,7 +49,9 @@ textarea{outline:none;resize:none;width:100%;line-height:1.4;font-size:16px;padd
 #target{color:var(--wine)}
 #reference:has(#target[hidden]){position:absolute;right:16px;z-index:1}
 form{position:relative}
-#notice{color:var(--wine);padding:4px 17px;font-size:12px;max-height:62px;overflow:auto}
+#notice{color:var(--wine);padding:4px 17px;font-size:12px;max-height:96px;overflow:auto}
+.noticeActions{display:flex;gap:6px;margin-top:6px}
+.noticeActions button{background:var(--line);color:var(--wine);font-size:12px;padding:4px 10px}
 #notice:empty{display:none}
 .entry{display:block;width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:14px 4px;border-bottom:1px solid var(--line)}
 [hidden]{display:none!important}
@@ -248,7 +250,7 @@ async function models(){
 const main=$('main'), input=$('form textarea'), form=$('form'), menu=$('nav')
 let notes=[], current, parentNote, source={}, quote='', busy=false, historyOpen=false, initialized=false
 let streamID='', streamText='', streamStage='', streamStopped=false
-function streamUpdate(id,text){if(id!==streamID||streamStopped)return;const first=!streamText;streamText=text;drawPending();if(first)sizePanel()}
+function streamUpdate(id,text){if(id!==streamID||streamStopped)return;arm();const first=!streamText;streamText=text;drawPending();if(first)sizePanel()}
 function drawPending(){
   const job=queue[0]||retrying
   if(!busy||!job)return
@@ -275,10 +277,45 @@ function el(tag,text,cls){
   return node
 }
 function sizePanel(){
-  const extra=($('#homeSearch').hidden?0:42)+($('#notice').textContent?65:0)+($('#enable').hidden?0:29)+(busy?(streamText?170:56):0)
+  const extra=($('#homeSearch').hidden?0:42)+($('#notice').textContent?Math.max(65,$('#notice').scrollHeight+8):0)+($('#enable').hidden?0:29)+(busy?(streamText?170:56):0)
   return call('canvas',wide?'yes':historyOpen||current?'452':String(Math.max(192,form.offsetHeight+66)+extra))
 }
 function error(e){$('#notice').textContent=e.message||String(e);sizePanel()}
+// Model failures arrive from Swift as "kind|message". Show the message with Retry and
+// Switch model instead of a stalled or blank reply.
+function describe(e){
+  const raw=e?.message||String(e), m=raw.match(/^([a-z]+)\|([\s\S]*)$/)
+  return m?{kind:m[1],text:m[2]}:{kind:'other',text:raw}
+}
+function failure(e,retry){
+  const {kind,text}=describe(e)
+  if(kind==='stopped')return
+  const box=$('#notice'), message=el('span',text), row=el('div','','noticeActions')
+  const again=el('button','Retry'), swap=el('button','Switch model')
+  again.type=swap.type='button'
+  again.onclick=()=>{box.textContent='';retry()}
+  swap.onclick=async()=>{
+    await models()
+    if(model.options.length<2){
+      message.textContent=text+' No other model is available. '+(kind==='apple'?'Start Ollama to use a local model.':'Turn on Apple Intelligence or start Ollama.')
+      return
+    }
+    model.selectedIndex=(model.selectedIndex+1)%model.options.length
+    box.textContent=''
+    retry(model.value)
+  }
+  row.append(again);if(kind!=='other')row.append(swap)
+  box.replaceChildren(message,row)
+  box.dataset.kind=kind
+  sizePanel()
+}
+// A model that stops streaming for this long is treated as timed out.
+let STALL_MS=90000, watchdog, timedOut=false
+function arm(){
+  clearTimeout(watchdog)
+  watchdog=setTimeout(()=>{timedOut=streamStopped=true;streamStage='Timed out';drawPending();call('stop',streamID)},STALL_MS)
+}
+const timeoutError=()=>new Error('timeout|The model took too long to answer. Retry, or switch to another model.')
 const mode=$('#mode')
 let scope='selection',wide=false,transcript='',bubble=true,branchSurface='canvas',changingMode=false
 function bubbleLabel(){ $('#bubble').textContent=(bubble?'Hide':'Show')+' selection bubble' }
@@ -543,17 +580,18 @@ async function retryAnswer(target,owner,choice){
   const saved=retryContext.get(target)
   const ctx={prompt:saved?.prompt||rebuildPrompt(target,owner),choice:choice??saved?.choice??model.value}
   busy=true;retrying=target;call('working','yes')
-  streamID=crypto.randomUUID();streamText='';streamStopped=false;streamStage='Thinking…'
+  streamID=crypto.randomUUID();streamText='';streamStopped=timedOut=false;streamStage='Thinking…'
   $('#notice').textContent=''
   render()
   try{
-    const answer=await call('ask',ctx.prompt,ctx.choice,streamID)
+    arm()
+    const answer=await call('ask',ctx.prompt,ctx.choice,streamID).finally(()=>clearTimeout(watchdog))
     if(streamStopped)throw new Error('Stopped')
-    if(!String(answer||'').trim())throw new Error('The model returned an empty answer.')
+    if(!String(answer||'').trim())throw new Error('model|The model returned an empty answer.')
     target.answer=answer
     retryContext.set(target,ctx)
     await save()
-  }catch(e){if(!streamStopped)error(e)}
+  }catch(e){if(timedOut||!streamStopped)failure(timedOut?timeoutError():e,c=>retryAnswer(target,owner,c))}
   busy=false;retrying=null;streamID='';call('working','no')
   if(queue.length)return respond()
   call('settled')
@@ -804,7 +842,7 @@ async function respond(){
   logQuestion(question,parent)
   const prior=buildChain(parent)
   busy=true;call('working','yes')
-  streamID=crypto.randomUUID();streamText='';streamStopped=false
+  streamID=crypto.randomUUID();streamText='';streamStopped=timedOut=false
   streamStage=turnScope==='window'||turnScope==='screen'?'Reading window…':'Thinking…'
   $('#notice').textContent=''
   render()
@@ -815,9 +853,10 @@ async function respond(){
     const budget=Math.max(600,7800-question.length-quote.length-prior.length)
     const start=Math.max(0,turnText.indexOf(quote.slice(0,40))-Math.floor(budget/3))
     const prompt='Screen reference:\n'+turnText.slice(start,start+budget)+'\nPrevious notes:\n'+prior+'\nQuoted passage:\n'+quote+'\nFinal question: '+question
-    const answer=await call('ask',prompt,choice,streamID)
+    arm()
+    const answer=await call('ask',prompt,choice,streamID).finally(()=>clearTimeout(watchdog))
     if(streamStopped)throw new Error('Stopped')
-    if(!String(answer||'').trim())throw new Error('The model returned an empty answer.')
+    if(!String(answer||'').trim())throw new Error('model|The model returned an empty answer.')
     if(!current){
       const app=turnScope==='snapshot'&&!quote?($('#snapshot')?.dataset.source||source.app):source.app
       current={id:crypto.randomUUID(),app,...(source.parentQuestion?{branchOf:{noteId:source.parentNoteId||'',itemId:Number(source.parentItemId)||1,question:source.parentQuestion}}:{}),items:[]}
@@ -834,7 +873,7 @@ async function respond(){
   }catch(e){
     input.value=[...queue.map(q=>q.question),input.value].filter(Boolean).join('\n')
     queue.length=0
-    if(!streamStopped)error(e)
+    if(timedOut||!streamStopped)failure(timedOut?timeoutError():e,()=>form.requestSubmit())
   }
   busy=false;streamID='';call('working','no')
   if(queue.length)return respond()

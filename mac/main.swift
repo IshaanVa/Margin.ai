@@ -1398,7 +1398,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                         }
                         let result = try await (model.isEmpty ? streamAnswer(text, system:system, onUpdate:update) : LocalModels.stream(text, model:model, system:system, onUpdate:update))
                         respond(result,nil)
-                    } catch { respond(nil,error.localizedDescription) }
+                    } catch { respond(nil,describeFailure(error)) }
                     if self.answerID == id { self.answerTask = nil; self.answerID = "" }
                 }
                 return
