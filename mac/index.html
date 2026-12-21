@@ -245,7 +245,7 @@ body.sizing #sizePicker{background:transparent;backdrop-filter:none;box-shadow:n
 #pending .md{max-height:150px;overflow:auto;margin:6px 0}
 #profile{display:block;width:100%;margin-top:8px;font-size:var(--t-control);line-height:var(--lh-snug);padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
 #profile:focus{border-color:var(--wine)}
-#dreamStatus.error{color:var(--wine)}
+#sizeUnavailableSetup,#prefs #sizeUnavailableSettings,#dreamStatus.error{color:var(--wine)}
 /* Branch and Float icons: same 1.7 stroke on a 24 grid as the header icons, drawn in currentColor. */
 .branchRow button{display:inline-flex;align-items:center;gap:5px}
 .ico{position:static;flex:none;width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
@@ -302,6 +302,7 @@ body.sizing #sizePicker{background:transparent;backdrop-filter:none;box-shadow:n
 <div class="row"><button id="openOnboarding">Open setup guide</button><button id="replayTour">Take a quick tour</button></div>
 </section>
 <section id="glassSection" data-pane="appearance" aria-labelledby="pref-toggle-appearance">
+<p id="sizeUnavailableSettings" class="error" role="alert" hidden></p>
 <div class="row"><button id="chooseSize" type="button">Window size…</button><small id="winSizeNote" style="margin:0"></small></div>
 <div class="row grp"><h3>Window opacity</h3><button id="resetGlass" type="button">Reset</button></div>
 <label class="slider"><span class="row"><span>Active window opacity</span><output id="glassActiveOut"></output></span><input id="glassActive" type="range" step="0.01"></label>
@@ -353,6 +354,7 @@ body.sizing #sizePicker{background:transparent;backdrop-filter:none;box-shadow:n
 <dialog id="onboarding" aria-label="Welcome to Margin">
 <div class="row"><small class="progress" id="onboardProgress"></small><button id="onboardSkip">Skip setup</button></div>
 <h2 id="onboardTitle"></h2><p id="onboardText"></p><p id="onboardStatus" role="status"></p>
+<p id="sizeUnavailableSetup" class="error" role="alert" hidden></p>
 <div id="onboardSize" hidden>
 <div class="row"><small id="onboardSizeNote"></small><button id="onboardChooseSize" type="button">Choose window size…</button></div>
 </div>
@@ -1255,7 +1257,7 @@ function applyPreferences(p){
     if(changed&&initialized&&!historyOpen&&current)render()
   }
   if(typeof p.windowWidth==='number'&&typeof p.windowHeight==='number'){
-    const label=`Empty: ${p.windowWidth} × ${p.windowHeight} pt · With response: ${p.responseWidth} × ${p.responseHeight} pt`
+    const label=p.sizePickerVersion!==2?'Restart required':`Empty: ${p.windowWidth} × ${p.windowHeight} pt · With response: ${p.responseWidth} × ${p.responseHeight} pt`
     $('#winSizeNote').textContent=label
     $('#onboardSizeNote').textContent=label.replace(' · ','\n').replaceAll(' pt','')
   }
@@ -1375,10 +1377,20 @@ iconLabel($('#sampleBranch'),'branch','Branch')
 iconLabel($('#sampleFloat'),'float','Float')
 function sizePickerReadout(){$('#sizeReadout').textContent=`${innerWidth} × ${innerHeight} pt`}
 window.addEventListener('resize',()=>{if(sizePicker.open)sizePickerReadout()})
+function sizePickerUnavailable(){
+  const message="Copy unsent drafts somewhere safe, then quit and reopen Margin to resize windows."
+  for(const id of ['sizeUnavailableSettings','sizeUnavailableSetup']){const alert=$('#'+id);alert.textContent=message;alert.hidden=false}
+  const target=onboarding.open?$('#sizeUnavailableSetup'):$('#sizeUnavailableSettings')
+  target.scrollIntoView({block:'center'})
+}
 async function chooseWindowSize(){
   if(sizePickerBusy||sizePicker.open)return
   sizePickerBusy=true
-  try{await call('sizePicker','open')}
+  try{
+    const fresh=await call('preferences')
+    if(fresh?.sizePickerVersion!==2){sizePickerUnavailable();return}
+    await call('sizePicker','open-v2')
+  }
   catch(e){$('#prefError').textContent=e.message||String(e)}
   finally{sizePickerBusy=false}
 }

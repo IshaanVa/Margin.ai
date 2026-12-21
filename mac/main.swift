@@ -544,27 +544,28 @@ class Panel: NSPanel {
     var press: (point: NSPoint, time: TimeInterval, frame: CGRect)?
     var moving = false
     var selecting = false
-    var sizing: (NSPoint,CGRect)?
+    private var sizing: EdgeDrag?
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .leftMouseDown { stopTransition() }
-        let point = NSEvent.mouseLocation
-        if event.type == .leftMouseDown, point.x > frame.maxX-17, point.y < frame.minY+17 {
-            sizing = (point,frame)
+        guard [.leftMouseDown, .leftMouseDragged, .leftMouseUp].contains(event.type) else {
+            super.sendEvent(event)
             return
         }
-        if let (origin,initial) = sizing {
-            if event.type == .leftMouseUp { sizing = nil; return }
-            if event.type == .leftMouseDragged {
+        let point = convertPoint(toScreen: event.locationInWindow)
+        if event.type == .leftMouseDown {
+            sizing = EdgeDrag(point, frame: frame, picker: picker != nil)
+            if sizing != nil { press = nil; moving = false; return }
+        }
+        if let drag = sizing {
+            let target = drag.target(point, minimum: minSize, maximum: maxSize, area: picker?.area)
+            if target != frame {
                 manual = true
                 resized = true
-                var next = initial
-                next.size.width = max(minSize.width,initial.width+point.x-origin.x)
-                next.size.height = max(minSize.height,initial.height+origin.y-point.y)
-                next.origin.y = initial.maxY-next.height
-                setFrame(next,display:true)
-                return
+                setFrame(target, display: true)
             }
+            if event.type == .leftMouseUp { sizing = nil }
+            return
         }
         switch event.type {
         case .leftMouseDown:
@@ -1054,6 +1055,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                 "bubbles":bubbles,
                 "bubbleWindow":UserDefaults.standard.bool(forKey:"bubbleWindowContext"),
                 "branchSurface":branchSurface,
+                "sizePickerVersion":2,
                 "windowWidth":sizes.empty.width, "windowHeight":sizes.empty.height,
                 "responseWidth":sizes.response.width, "responseHeight":sizes.response.height,
                 "accessPane":ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
@@ -1332,7 +1334,11 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
             guard let self, let child else { return }
             child.view.evaluateJavaScript("showSizePreview()") { [weak self, weak child] _, error in
                 guard let self, let child, self.pickerChild === child else { return }
-                if error != nil { self.finishPicker(save:false); return }
+                if error != nil {
+                    self.finishPicker(save:false)
+                    self.evalJS("sizePickerUnavailable()")
+                    return
+                }
                 self.spawnFloat(child)
             }
         }
@@ -1602,7 +1608,10 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
             case "dismissPicker": finishPicker(save:false)
             case "sizePicker":
                 switch text {
-                case "open": startPicker()
+                case "open-v2": startPicker()
+                case "open":
+                    respond(nil, "Copy unsent drafts somewhere safe, then quit and reopen Margin to resize windows.")
+                    return
                 case "reset", "empty", "response": changePreview(text)
                 case "done", "cancel":
                     respond(true,nil)
