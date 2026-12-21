@@ -41,6 +41,11 @@ struct WindowSize: Equatable {
     }
 }
 
+enum PickerBridge {
+    static let version = 2
+    static let open = "open-v\(version)"
+}
+
 struct NoteSizes {
     var empty = WindowSize(width: WindowSize.defaultWidth, height: 234)
     var response = WindowSize(width: 370, height: WindowSize.defaultNoteHeight)
@@ -846,7 +851,9 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
             }
             self.bubble.contentView?.toolTip = current == nil ? "Ask Margin (copies the highlight) · Right-click to turn off"
                 : "Ask Margin · Right-click to turn off"
-            self.pendingSelection = (app.processIdentifier, current?.text ?? "", point)
+            let pid = axPID(app, at: point)
+            guard pid > 0 else { return }
+            self.pendingSelection = (pid, current?.text ?? "", point)
             self.pop(at:point,in:area)
             let expiry = DispatchWorkItem { [weak self] in self?.dismissBubble() }
             self.selectionWork = expiry
@@ -864,7 +871,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
     }
 
     @objc func useSelection() {
-        guard let (pid, text, point) = pendingSelection, let app = NSWorkspace.shared.frontmostApplication, pid == app.processIdentifier else {
+        guard let (pid, text, point) = pendingSelection, let app = NSWorkspace.shared.frontmostApplication, pid == axPID(app, at: point) else {
             dismissBubble(); return
         }
         dismissBubble()
@@ -982,7 +989,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         dreamMenuItem?.title = Dreaming.shared.running ? "Dreaming…" : "Dream now"
-        dreamMenuItem?.isEnabled = !Dreaming.shared.running
+        dreamMenuItem?.isEnabled = Dreaming.shared.enabled && !Dreaming.shared.running
         bubbleMenuItem?.state = bubbles ? .on : .off
         loginMenuItem?.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
@@ -1052,10 +1059,11 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                 "copyright":Bundle.main.object(forInfoDictionaryKey:"NSHumanReadableCopyright") as? String ?? "",
                 "access":AXIsProcessTrusted(), "screen":CGPreflightScreenCaptureAccess(),
                 "appleModel":SystemLanguageModel.default.isAvailable,
+                "defaultModel":CloudModels.defaultChoice,
                 "bubbles":bubbles,
                 "bubbleWindow":UserDefaults.standard.bool(forKey:"bubbleWindowContext"),
                 "branchSurface":branchSurface,
-                "sizePickerVersion":2,
+                "sizePickerVersion":PickerBridge.version,
                 "windowWidth":sizes.empty.width, "windowHeight":sizes.empty.height,
                 "responseWidth":sizes.response.width, "responseHeight":sizes.response.height,
                 "accessPane":ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 27
@@ -1147,13 +1155,22 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         decisionHandler(.cancel)
     }
 
-    var onLoaded: (() -> Void)?
+    struct LoadCallbacks {
+        // A spare can be borrowed by a picker before its initial navigation finishes.
+        private var pending: [() -> Void] = []
+        mutating func add(_ callback: @escaping () -> Void) { pending.append(callback) }
+        mutating func take() -> [() -> Void] {
+            defer { pending.removeAll() }
+            return pending
+        }
+    }
+    var loaded = LoadCallbacks()
     var crashed = false
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         ready = true
         applyFill()
         crashed = false
-        if let done = onLoaded { onLoaded = nil; done() }
+        loaded.take().forEach { $0() }
         if pickerParent != nil { return }
         if summoned { deliver() } else { evalJS("warm()") }
         if let script = pendingGuide { pendingGuide = nil; evalJS(script) }
@@ -1170,7 +1187,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         }
         if Self.spares.contains(where: { $0 === self }) {
             crashed = true
-            if let done = onLoaded { onLoaded = nil; done() }
+            loaded.take().forEach { $0() }
             Self.spares.removeAll { $0 === self }
             teardown()
         } else {
@@ -1233,7 +1250,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         guard !refilling, spares.count < poolTarget else { return }
         refilling = true
         let pane = Companion()
-        pane.onLoaded = {
+        pane.loaded.add {
             refilling = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { prewarm() }
         }
@@ -1268,7 +1285,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
 
     // Releases a pane's page and the WebContent process behind it.
     func teardown() {
-        onLoaded = nil
+        loaded = LoadCallbacks()
         view.stopLoading()
         view.navigationDelegate = nil
         view.configuration.userContentController.removeScriptMessageHandler(forName: "margin", contentWorld: .page)
@@ -1342,7 +1359,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                 self.spawnFloat(child)
             }
         }
-        if child.ready { show() } else { child.onLoaded = show }
+        if child.ready { show() } else { child.loaded.add(show) }
     }
 
     func changePreview(_ action: String) {
@@ -1433,10 +1450,10 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         if origin == .service {
             context["app"] = "Services"
         } else if let app = NSWorkspace.shared.frontmostApplication, app != .current {
-            sourcePID = app.processIdentifier
+            sourcePID = noteSourcePID(app.processIdentifier, fallback: axPID(app, at: anchor))
             context["app"] = app.localizedName
             let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
-            for w in windows ?? [] where w["kCGWindowOwnerPID"] as? Int32 == app.processIdentifier && w["kCGWindowLayer"] as? Int == 0 {
+            for w in windows ?? [] where sourcePID != nil && w["kCGWindowOwnerPID"] as? Int32 == sourcePID && w["kCGWindowLayer"] as? Int == 0 {
                 guard let bounds = w["kCGWindowBounds"] as? NSDictionary,
                       let r = CGRect(dictionaryRepresentation: bounds), r.width > 100, r.height > 100 else { continue }
                 let rect = CGRect(x:r.minX,y:NSScreen.screens[0].frame.maxY-r.maxY,width:r.width,height:r.height)
@@ -1608,7 +1625,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
             case "dismissPicker": finishPicker(save:false)
             case "sizePicker":
                 switch text {
-                case "open-v2": startPicker()
+                case PickerBridge.open: startPicker()
                 case "open":
                     respond(nil, "Copy unsent drafts somewhere safe, then quit and reopen Margin to resize windows.")
                     return
@@ -1766,7 +1783,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                 Task { @MainActor in respond(await Self.modelList(), nil) }
                 return
             case "modelRemove":
-                CloudModels.remove(text)
+                try CloudModels.remove(text)
                 Self.publishModels()
                 Task { @MainActor in respond(await Self.modelList(), nil) }
                 return
@@ -1860,6 +1877,15 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
     }
 }
 
+#if MARGIN_TESTS
+_ = NSApplication.shared
+NSApp.setActivationPolicy(.prohibited)
+Task { @MainActor in
+    do { try await runTests() }
+    catch { print("Test harness failed:", error); exit(1) }
+}
+RunLoop.main.run()
+#else
 // Launch with open -n -W --stdout <file> ... --args --check-access so macOS
 // checks the signed bundle itself, independently of the launching terminal.
 if CommandLine.arguments.contains("--check-access") {
@@ -1925,3 +1951,5 @@ let app = NSApplication.shared
 let companion = Companion()
 app.delegate = companion
 app.run()
+
+#endif

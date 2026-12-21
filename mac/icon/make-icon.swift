@@ -93,4 +93,8 @@ task.arguments = ["-c", "icns", set.path, "-o", here.appendingPathComponent("App
 try task.run()
 task.waitUntilExit()
 try? FileManager.default.removeItem(at: set)
-print(task.terminationStatus == 0 ? "Wrote AppIcon.icns" : "iconutil failed")
+guard task.terminationStatus == 0 else {
+    FileHandle.standardError.write(Data("iconutil failed\n".utf8))
+    exit(1)
+}
+print("Wrote AppIcon.icns")

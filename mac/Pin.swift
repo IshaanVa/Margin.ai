@@ -166,7 +166,7 @@ extension Companion {
         guard document != nil,collapsed else { return }
         tracking = Timer.scheduledTimer(withTimeInterval:0.10,repeats:true) { [weak self] timer in
             guard let self,self.collapsed,let base = self.pinPoint else { timer.invalidate(); return }
-            guard self.sourcePID == NSWorkspace.shared.frontmostApplication?.processIdentifier else {
+            guard let app = NSWorkspace.shared.frontmostApplication, self.sourcePID == axPID(app, at: base) else {
                 if self.tab.isVisible { self.tab.orderOut(nil) }
                 return
             }

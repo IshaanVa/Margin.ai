@@ -20,17 +20,22 @@ struct CloudModel: Codable, Equatable {
 }
 
 enum CloudModels {
+    #if MARGIN_TESTS
+    static let defaults = testDefaults
+    #else
+    static let defaults = UserDefaults.standard
+    #endif
     static let storeKey = "cloudModels"
     static let defaultKey = "defaultModel"
     static let service = "local.margin.anywhere.model-keys"
 
     static func all() -> [CloudModel] {
-        guard let data = UserDefaults.standard.data(forKey: storeKey),
+        guard let data = defaults.data(forKey: storeKey),
               let list = try? JSONDecoder().decode([CloudModel].self, from: data) else { return [] }
         return list
     }
     static func save(_ list: [CloudModel]) {
-        UserDefaults.standard.set(try? JSONEncoder().encode(list), forKey: storeKey)
+        defaults.set(try? JSONEncoder().encode(list), forKey: storeKey)
     }
     static func find(_ choice: String) -> CloudModel? {
         guard choice.hasPrefix("cloud:") else { return nil }
@@ -40,8 +45,8 @@ enum CloudModels {
 
     // The picker's default: "" is Apple Intelligence, a name is an Ollama model, cloud:<id> a cloud model.
     static var defaultChoice: String {
-        get { UserDefaults.standard.string(forKey: defaultKey) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: defaultKey) }
+        get { defaults.string(forKey: defaultKey) ?? "" }
+        set { defaults.set(newValue, forKey: defaultKey) }
     }
 
     // Validates and normalises a model from the Add form. The key is checked, not stored.
@@ -57,6 +62,9 @@ enum CloudModels {
             guard let url = URL(string: base), let scheme = url.scheme, ["https", "http"].contains(scheme), url.host != nil else {
                 throw failure("The base URL must start with https://.")
             }
+            guard url.user == nil, url.password == nil, url.query == nil, url.fragment == nil else {
+                throw failure("Use a base URL without credentials, a query or a fragment. Enter credentials in the API key field.")
+            }
             if scheme == "http", !["127.0.0.1", "localhost", "::1"].contains(url.host ?? "") {
                 throw failure("Use https:// for remote endpoints. Plain http:// works only for this Mac.")
             }
@@ -70,21 +78,31 @@ enum CloudModels {
         let trimmed = key.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty && model.provider != "compatible" { throw failure("Enter the API key.") }
         if !trimmed.isEmpty { try setKey(trimmed, for: model.id) }
+        else if all().contains(where: { $0.id == model.id }) { try deleteKey(model.id) }
         save(all().filter { $0.id != model.id } + [model])
     }
-    static func remove(_ id: String) {
-        deleteKey(id)
+    static func remove(_ id: String) throws {
+        try deleteKey(id)
         save(all().filter { $0.id != id })
         if defaultChoice == "cloud:" + id { defaultChoice = "" }
     }
 
     // MARK: Keychain
 
+    #if MARGIN_TESTS
+    private static var fakeKeys: [String: String] = [:]
+    static func setKey(_ key: String, for id: String) throws { fakeKeys[id] = key }
+    static func key(for id: String) -> String? { fakeKeys[id] }
+    static func deleteKey(_ id: String) throws { fakeKeys[id] = nil }
+    #else
     private static func query(_ id: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: id]
     }
     static func setKey(_ key: String, for id: String) throws {
-        SecItemDelete(query(id) as CFDictionary)
+        let changes = [kSecValueData as String: Data(key.utf8)]
+        let updated = SecItemUpdate(query(id) as CFDictionary, changes as CFDictionary)
+        if updated == errSecSuccess { return }
+        guard updated == errSecItemNotFound else { throw failure("Couldn't update the key in the Keychain.") }
         var item = query(id)
         item[kSecValueData as String] = Data(key.utf8)
         item[kSecAttrLabel as String] = "Margin Anywhere model key"
@@ -100,7 +118,14 @@ enum CloudModels {
         guard SecItemCopyMatching(item as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
         return String(data: data, encoding: .utf8)
     }
-    static func deleteKey(_ id: String) { SecItemDelete(query(id) as CFDictionary) }
+    static func deleteKey(_ id: String) throws {
+        let status = SecItemDelete(query(id) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw failure("Couldn't remove the key from the Keychain.")
+        }
+    }
+
+    #endif
 
     // MARK: Calls
 
@@ -125,9 +150,7 @@ enum CloudModels {
         let (bytes, response) = try await URLSession.shared.bytes(for: request)
         guard let http = response as? HTTPURLResponse else { throw failure("model|No response from \(model.label).") }
         guard (200..<300).contains(http.statusCode) else {
-            var body = ""
-            for try await line in bytes.lines { body += line; if body.count > 2000 { break } }
-            throw failure(httpFailure(http.statusCode, body: body, model: model))
+            throw failure(httpFailure(http.statusCode, model: model))
         }
         var text = ""
         for try await line in bytes.lines {
@@ -137,8 +160,8 @@ enum CloudModels {
             if payload == "[DONE]" { break }
             guard let data = payload.data(using: .utf8),
                   let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
-            if let error = event["error"] as? [String: Any] {
-                throw failure("model|" + ((error["message"] as? String).map { String($0.prefix(200)) } ?? "\(model.label) stopped with an error."))
+            if event["error"] is [String: Any] {
+                throw failure("model|\(model.label) stopped with an error.")
             }
             if let chunk = delta(event, provider: model.provider), !chunk.isEmpty {
                 text += chunk
@@ -199,19 +222,14 @@ enum CloudModels {
     }
 
     // A short plain sentence for the page's "kind|message" notice. Never includes the key.
-    private static func httpFailure(_ status: Int, body: String, model: CloudModel) -> String {
-        var detail = ""
-        if let data = body.data(using: .utf8), let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            let error = json["error"] as? [String: Any]
-            detail = (error?["message"] as? String) ?? (json["message"] as? String) ?? ""
-        }
-        detail = String(detail.prefix(160))
+    // Provider errors may echo request content. Only surface known status messages.
+    static func httpFailure(_ status: Int, model: CloudModel) -> String {
         switch status {
         case 401, 403: return "model|\(model.label) rejected the API key. Check it in Settings → Models."
         case 404: return "model|\(model.label) wasn't found. Check the model name\(model.provider == "compatible" ? " and base URL" : "")."
         case 429: return "model|\(model.label) is rate limited or out of credit. Try again shortly, or switch model."
         case 500...599: return "model|\(model.label) had a server error (\(status)). Retry, or switch model."
-        default: return "model|\(model.label) couldn't answer (\(status))" + (detail.isEmpty ? "." : ": " + detail)
+        default: return "model|\(model.label) couldn't answer (\(status))."
         }
     }
 }

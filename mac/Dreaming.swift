@@ -6,16 +6,29 @@ import FoundationModels
 final class Dreaming {
     static let shared = Dreaming()
     static let profileCap = 900, editCap = 1200, maxSignals = 500
-    let folder = URL.applicationSupportDirectory.appending(path: "Margin Anywhere")
+    let folder: URL
+    private let defaults: UserDefaults
+    private let completion: (() async throws -> String)?
+
+    init(folder: URL = URL.applicationSupportDirectory.appending(path: "Margin Anywhere"),
+         defaults: UserDefaults = .standard, completion: (() async throws -> String)? = nil) {
+        self.folder = folder
+        self.defaults = defaults
+        self.completion = completion
+    }
     var signalsFile: URL { folder.appending(path: "signals.json") }
     var profileFile: URL { folder.appending(path: "learning-profile.json") }
     private(set) var running = false
+    private var revision = 0
     private var timer: Timer?
     var onChange: (() -> Void)?
 
     var enabled: Bool {
-        get { !UserDefaults.standard.bool(forKey: "disableDreaming") }
-        set { UserDefaults.standard.set(!newValue, forKey: "disableDreaming") }
+        get { !defaults.bool(forKey: "disableDreaming") }
+        set {
+            if enabled != newValue { revision += 1 }
+            defaults.set(!newValue, forKey: "disableDreaming")
+        }
     }
 
     // MARK: Storage
@@ -37,7 +50,14 @@ final class Dreaming {
         write(next, to: profileFile)
         onChange?()
     }
-    func signals() -> [[String: Any]] { read(signalsFile) as? [[String: Any]] ?? [] }
+    func signals() -> [[String: Any]] {
+        let stored = read(signalsFile) as? [[String: Any]] ?? []
+        let fresh = pruned(stored)
+        if fresh.count != stored.count || zip(fresh, stored).contains(where: { $0.0["phrasing"] == nil && $0.1["phrasing"] != nil }) {
+            write(fresh, to: signalsFile)
+        }
+        return fresh
+    }
 
     // Drop old signals, and raw phrasing after a week.
     private func pruned(_ list: [[String: Any]]) -> [[String: Any]] {
@@ -70,11 +90,13 @@ final class Dreaming {
     }
 
     func save(_ text: String) {
+        revision += 1
         let trimmed = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(Self.editCap))
         update { $0["text"] = trimmed; $0["updated"] = Date().timeIntervalSince1970 }
     }
 
     func reset() {
+        revision += 1
         try? FileManager.default.removeItem(at: profileFile)
         try? FileManager.default.removeItem(at: signalsFile)
         onChange?()
@@ -102,26 +124,32 @@ final class Dreaming {
     }
 
     func dreamIfIdle(busy: Bool) {
-        let last = record["lastDream"] as? Double ?? 0
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)
-        guard enabled, !running, !busy, idle >= 180, Date().timeIntervalSince1970 - last >= 86400,
-              signals().count >= 5 else { return }
+        guard eligible(busy: busy, idle: idle) else { return }
         Task { await dream() }
+    }
+
+    func eligible(busy: Bool, idle: Double, now: Double = Date().timeIntervalSince1970) -> Bool {
+        let r = record
+        let last = max(r["lastDream"] as? Double ?? 0, r["lastAttempt"] as? Double ?? 0)
+        return enabled && !running && !busy && idle >= 180 && now - last >= 86400 && signals().count >= 5
     }
 
     @discardableResult
     func dream() async -> Bool {
-        guard !running else { return false }
+        guard enabled, !running else { return false }
         let batch = signals()
         guard !batch.isEmpty else {
             update { $0["lastError"] = "Nothing new to learn from yet." }
             return false
         }
+        let started = revision
         running = true
-        onChange?()
+        update { $0["lastAttempt"] = Date().timeIntervalSince1970 }
         defer { running = false; onChange?() }
         do {
             let output = try await complete(system: Self.dreamInstructions, prompt: summary(batch))
+            guard started == revision else { return false }
             let lines = output.split(whereSeparator: \.isNewline)
                 .map { $0.trimmingCharacters(in: .whitespaces) }
                 .map { $0.hasPrefix("* ") || $0.hasPrefix("• ") ? "- " + $0.dropFirst(2) : $0 }
@@ -139,6 +167,7 @@ final class Dreaming {
             update { $0["text"] = text; $0["updated"] = now; $0["lastDream"] = now; $0["lastError"] = nil }
             return true
         } catch {
+            guard started == revision else { return false }
             update { $0["lastError"] = error.localizedDescription }
             return false
         }
@@ -190,7 +219,8 @@ final class Dreaming {
 
     // The model he answered with last: a cloud or local Ollama model, else Apple Intelligence.
     func complete(system: String, prompt: String) async throws -> String {
-        let chosen = UserDefaults.standard.string(forKey: "lastModel") ?? ""
+        if let completion { return try await completion() }
+        let chosen = defaults.string(forKey: "lastModel") ?? ""
         if let cloud = CloudModels.find(chosen) {
             return try await CloudModels.complete(cloud, system: system, prompt: prompt)
         }

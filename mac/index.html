@@ -393,9 +393,11 @@ function occupancy(){call('occupied',current||busy||input.value||quote||scope===
 let modelInfo=null
 // Built-in Apple Intelligence, local Ollama models, then added cloud models (cloud:<id>).
 // A pane starts on the default model and keeps its own choice while that model exists.
+let modelRequest=0
 async function models(){
+  const request=++modelRequest
   const list=await call('modelList')
-  if(!list||!Array.isArray(list.ollama))return
+  if(request!==modelRequest||!list||!Array.isArray(list.ollama))return
   modelInfo=list
   const previous=model.value, first=!model.dataset.ready
   model.replaceChildren(new Option('Apple',''))
@@ -481,10 +483,10 @@ function bubbleLabel(){ $('#bubble').textContent=(bubble?'Hide':'Show')+' select
 // A spare pane loads its notes before it is shown. Summon reloads them, since
 // other panes may have saved since, but only while this pane holds no note.
 let warming
-// Spares fetch preferences while hidden, so opening a note does not wait on them.
-let prefetched=null, lastPrefs=null
+// Preferences are read at summon time, since a spare may have waited for minutes.
+let lastPrefs=null
 function warm(){
-  if(!warming){models();prefetched=call('preferences').catch(()=>null);warming=call('load').then(text=>{notes=JSON.parse(text);initialized=true}).catch(e=>{warming=null;throw e})}
+  if(!warming){models();warming=call('load').then(text=>{notes=JSON.parse(text);initialized=true}).catch(e=>{warming=null;throw e})}
   return warming
 }
 async function summon(context){
@@ -498,11 +500,15 @@ async function summon(context){
   scope=mode.value=context.mode||'selection'
   bubble=context.bubbles!=='no'
   bubbleLabel()
-  const early=prefetched&&await prefetched
-  prefetched=null
-  applyPreferences(early||await call('preferences'))
-  // Refresh after the note is on screen, in case access or settings changed meanwhile.
-  if(early)setTimeout(()=>call('preferences').then(applyPreferences).catch(()=>{}),0)
+  const fresh=await call('preferences')
+  applyPreferences(fresh)
+  // Ollama discovery can take seconds. Use the saved choice before the first send.
+  if(!current&&!input.value&&typeof fresh.defaultModel==='string'){
+    const choice=fresh.defaultModel
+    if(![...model.options].some(o=>o.value===choice))model.add(new Option(choice.startsWith('cloud:')?'Cloud':choice,choice))
+    model.value=choice
+    model.dataset.ready='yes'
+  }
   if(!localStorage.getItem('marginOnboardingDone')&&!onboarding.open&&!tour.open)openOnboarding()
   if(!input.value && (context.quote || !current))reset(context.quote)
   else render()
@@ -638,7 +644,8 @@ function md(text=''){
     if(fence){
       para=list=null
       const code=[]
-      for(i++;i<lines.length&&!lines[i].trim().startsWith(fence[1]);i++)code.push(lines[i])
+      const close=new RegExp('^'+fence[1][0]+'{'+fence[1].length+',}$')
+      for(i++;i<lines.length&&!close.test(lines[i].trim());i++)code.push(lines[i])
       i++
       const pre=document.createElement('pre'), c=document.createElement('code')
       c.textContent=code.join('\n')
@@ -646,7 +653,7 @@ function md(text=''){
       pre.append(c);root.append(pre);continue
     }
     if(!line.trim()){para=list=null;i++;continue}
-    const heading=line.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/)
+    const heading=line.match(/^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/)
     if(heading){
       para=list=null
       const h=document.createElement('h'+Math.min(6,heading[1].length+2))
@@ -1268,7 +1275,7 @@ function applyPreferences(p){
     const waiting=p.signalCount===1?'1 signal waiting':p.signalCount+' signals waiting'
     $('#dreamStatus').textContent=p.dreamingNow?'Dreaming…':when+' · '+waiting+(p.dreamError?' · '+p.dreamError:'')
     $('#dreamStatus').classList.toggle('error',!p.dreamingNow&&!!p.dreamError)
-    $('#dreamNow').disabled=!!p.dreamingNow
+    $('#dreamNow').disabled=!p.dreaming||!!p.dreamingNow
   }
   if(typeof p.glassActive==='number'){
     for(const [key,input] of Object.entries(glassInputs)){

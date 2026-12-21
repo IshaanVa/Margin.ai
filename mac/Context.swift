@@ -52,6 +52,11 @@ private func isTextInputRole(_ role: String?) -> Bool {
     role == kAXTextFieldRole || role == kAXTextAreaRole || role == "AXSearchField" || role == kAXComboBoxRole
 }
 
+func noteSourcePID(_ reported: pid_t, fallback: @autoclosure () -> pid_t) -> pid_t? {
+    let pid = reported > 0 ? reported : fallback()
+    return pid > 0 ? pid : nil
+}
+
 // Launch Services can return a record whose processIdentifier is -1 (seen with TextEdit
 // on macOS 27). Accessibility rejects every call for that pid, so find the real process
 // from the element under the pointer or the app's frontmost window.
@@ -173,7 +178,7 @@ final class TextAccess {
 
     // Another app came forward: give back the switch everywhere else now.
     func activated(_ app: NSRunningApplication) {
-        let keep = app.processIdentifier
+        let keep = axPID(app)
         for pid in leases.keys where pid != keep { end(pid) }
         schedule()
     }

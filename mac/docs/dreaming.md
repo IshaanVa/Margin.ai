@@ -12,7 +12,7 @@ The note page logs one small signal each time he asks something or stops a reply
 - **engaged**: for follow-ups and branches, `clarify` if he asked for a different explanation and `extend` if he built on it.
 - **quote**: whether he branched from a selected passage.
 - **length**: for a stop, roughly how far the reply had streamed (`early`, `mid` or `late`).
-- **phrasing**: for follow-ups and branches only, the first 140 characters of his question. This is the only raw text that is kept. It is deleted after the next dream or after 7 days, whichever comes first.
+- **phrasing**: for follow-ups and branches only, the first 140 characters of his question. This is the only raw text that is kept. Margin removes it after a successful dream or on the first read or write after seven days.
 
 Answers, quoted passages, screen text and note titles are never logged. The Mac keeps at most 500 signals and drops any older than 30 days.
 
@@ -20,15 +20,15 @@ Answers, quoted passages, screen text and note titles are never logged. The Mac 
 
 - **Idle**: a timer checks every 10 minutes. It dreams when all of these hold:
   - dreaming is on
-  - the last dream was at least 24 hours ago
+  - the last attempt was at least 24 hours ago, even if it failed
   - at least 5 new signals are waiting
   - no note is answering
   - the Mac has had no keyboard or mouse input for 3 minutes
-- **On demand**: **Dream now** in the menu-bar menu, or in **Settings → Learning profile**. It ignores the daily limit but still needs at least one signal.
+- **On demand**: **Dream now** in the menu-bar menu, or in **Settings → Learning profile**. It ignores the daily limit but needs Dreaming enabled and at least one signal.
 
 ## What it learns
 
-The dream sends the current profile and a summary of the waiting signals (counts by kind and tag, plus the recent phrasings) to the model he last answered with. That is the selected local Ollama model or Apple Intelligence, falling back to Apple Intelligence. Qwen models stay excluded. The model returns the merged profile: at most 6 lines starting with `- `, each a durable pattern backed by several signals or by the existing profile. For example:
+The dream sends the current profile and a summary of the waiting signals (counts by kind and tag, plus the recent phrasings) to the model he last answered with. This can be a configured cloud provider, a local Ollama model or Apple Intelligence. When a cloud model is selected, the profile and recent phrasings go to that provider. Qwen models stay excluded. The model returns the merged profile: at most 6 lines starting with `- `, each a durable pattern backed by several signals or by the existing profile. For example:
 
 - Asks for a concrete example before the formal version.
 - Often stops long replies early; lead with the key idea.
@@ -40,7 +40,7 @@ The prompt tells the model to drop one-off subjects and never name a subject or 
 `~/Library/Application Support/Margin Anywhere/`
 
 - `signals.json`: the pending signals.
-- `learning-profile.json`: `{ "text", "updated", "lastDream", "lastError" }`.
+- `learning-profile.json`: `{ "text", "updated", "lastDream", "lastAttempt", "lastError" }`.
 
 The on or off setting is stored in UserDefaults (`disableDreaming`, so it is on by default). Nothing leaves the Mac except the dream prompt sent to the chosen model. Apple Intelligence runs on device and Ollama on localhost.
 

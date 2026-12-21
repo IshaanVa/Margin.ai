@@ -1,4 +1,10 @@
-# Testing on a Mac someone is using
+# Testing Margin Anywhere
+
+Run `./mac/test.sh` from the repository root on macOS 26 or later with the Swift toolchain installed. The suite compiles a temporary command-line executable and loads the real note page in an offscreen, nonpersistent WebView. It uses isolated defaults, temporary files, a fake Keychain and simulated replies. It leaves the installed app and open notes alone.
+
+The checks cover the pane pool, size picker, opacity, model configuration, Dreaming, Markdown, streaming, errors and Settings. Physical dragging, live provider connections and system permissions still need manual checks.
+
+## Live tests
 
 Live tests open real windows. While Ishaan is at the Mac, keep them in one small corner, so they never cover what he is doing.
 
@@ -7,16 +13,15 @@ Live tests open real windows. While Ishaan is at the Mac, keep them in one small
 Launch Margin with `--margin-test-corner`:
 
 ```
-pkill -x Margin; sleep 1
 open "mac/build/Margin Anywhere.app" --args --margin-test-corner
 ```
 
-Quit any running copy first. `open` passes arguments only when it starts the app.
+Save unsent drafts and quit from the menu bar before a live test. Leave an active session alone when running the automated suite. `open` passes arguments only when it starts the app.
 
 In this mode every pane, note, branch, canvas, Settings view and the selection bubble stays inside a 480 × 360 pt box at the bottom right of the main display's visible frame. The box is inset 16 pt from the Dock and the screen edge. Panes shrink to fit the box. The cursor position, the default window size and canvas sizes are ignored for placement. Nothing about the box is saved. The mode is off in any normal launch. To leave it, quit and open the app normally:
 
 ```
-pkill -x Margin; sleep 1; open "mac/build/Margin Anywhere.app"
+open "mac/build/Margin Anywhere.app"
 ```
 
 It is implemented by `TestCorner` in `main.swift`, which clamps `Panel` and `BubblePanel` frames.
