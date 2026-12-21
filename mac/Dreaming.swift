@@ -188,9 +188,12 @@ final class Dreaming {
             """
     }
 
-    // The model he answered with last: a local Ollama model, else Apple Intelligence.
+    // The model he answered with last: a cloud or local Ollama model, else Apple Intelligence.
     func complete(system: String, prompt: String) async throws -> String {
         let chosen = UserDefaults.standard.string(forKey: "lastModel") ?? ""
+        if let cloud = CloudModels.find(chosen) {
+            return try await CloudModels.complete(cloud, system: system, prompt: prompt)
+        }
         if !chosen.isEmpty, await LocalModels.installed().contains(chosen) {
             return try await LocalModels.ask(prompt, model: chosen, system: system)
         }

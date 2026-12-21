@@ -147,6 +147,21 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 #prefs .sticky{position:sticky;top:-12px;padding:8px 0;background:var(--surface)}
 #prefs input[type=checkbox]{accent-color:var(--wine);width:15px;height:15px;cursor:pointer}
 #prefs select{background:var(--bg);color:var(--wine);border:1px solid var(--line);padding:5px 8px;font-size:var(--t-control)}
+#modelRows{margin-top:6px}
+.mrow{display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px solid var(--line);font-size:var(--t-control)}
+.mrow:first-child{border-top:none}
+.mrow div{flex:1;min-width:0}
+.mrow div b,.mrow div span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#prefs .mrow b{font:inherit;font-weight:var(--w-medium);color:var(--ink);letter-spacing:0}
+.mrow span{font-size:var(--t-small);color:var(--sub)}
+#prefs .mrow button{padding:4px 7px;font-size:var(--t-small)}
+#prefs .mrow small{margin:2px 0 0}
+#addModel{margin-top:8px}
+#addModel summary{cursor:pointer;color:var(--wine);font-size:var(--t-control);font-weight:var(--w-medium);padding:4px 0}
+.mform{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.mform input{padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:var(--t-control)}
+.mform [hidden]{display:none!important}
+#mStatus.ok{color:var(--sub)} #mStatus.error,.mrow small.error{color:var(--wine)}
 #prefs .slider{display:block;margin-top:8px}
 #prefs .slider output{color:var(--sub);font-variant-numeric:tabular-nums}
 #prefs input[type=range]{display:block;width:100%;margin:4px 0 0;accent-color:var(--wine);cursor:pointer}
@@ -208,6 +223,20 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <small id="appPath"></small>
 <div class="row"><button id="reveal">Show in Finder</button><button id="screenSettings">Screen settings…</button></div></section>
 <section><label class="row"><span>Show selection bubble</span><input id="showBubble" type="checkbox"></label><small>Pop up the Ask Margin bubble after highlighting text. You can also toggle it in the menu bar or right-click the bubble.</small><label class="row"><span>Bubble includes window context</span><input id="bubbleWindow" type="checkbox"></label><small>Start notes opened from the selection bubble with window context. Otherwise they start with selection only.</small></section>
+<section id="modelsSection"><h2>Models</h2>
+<div class="row"><label for="defaultModel">Default model</label><select id="defaultModel"></select></div>
+<div id="modelRows"></div>
+<details id="addModel"><summary>Add a cloud model…</summary>
+<div class="mform">
+<label class="row"><span>Provider</span><select id="mProvider"><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="gemini">Google Gemini</option><option value="compatible">OpenAI-compatible</option></select></label>
+<input id="mModel" placeholder="Model id" aria-label="Model id" autocomplete="off" spellcheck="false">
+<input id="mBase" placeholder="Base URL, such as https://host/v1" aria-label="Base URL" autocomplete="off" spellcheck="false" hidden>
+<input id="mName" placeholder="Display name (optional)" aria-label="Display name" autocomplete="off">
+<input id="mKey" type="password" placeholder="API key" aria-label="API key" autocomplete="off">
+<small>The key is stored in your Mac's Keychain. It never goes into files or logs.</small>
+<div class="row"><button id="mTest" type="button">Test connection</button><button id="mAdd" type="button">Add model</button></div>
+<small id="mStatus" role="status"></small>
+</div></details></section>
 <section id="glassSection"><div class="row"><h2>Appearance</h2><button id="resetGlass" type="button">Reset</button></div>
 <label class="slider"><span class="row"><span>Active window opacity</span><output id="glassActiveOut"></output></span><input id="glassActive" type="range" step="0.01"></label>
 <label class="slider"><span class="row"><span>Inactive window opacity</span><output id="glassInactiveOut"></output></span><input id="glassInactive" type="range" step="0.01"></label>
@@ -246,20 +275,29 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <div class="row" id="reference"><small id="target"></small><button type="button" class="push" id="clear">×</button></div>
 <blockquote id="quote" hidden></blockquote>
 <textarea rows="2" placeholder="Ask Margin…" aria-label="Question" maxlength="2200"></textarea>
-<div class="row"><select id="model" aria-label="Answer model" title="Apple Intelligence or local Ollama"><option value="" title="Apple Intelligence">Apple</option></select><select id="mode" aria-label="Screen context"><option value="selection">Selection only</option><option value="window">Window text</option><option value="screen">Screen text</option><option value="pickWindow">Choose window…</option><option value="pickScreen">Choose display…</option></select><small id="hint"></small><button id="send" aria-label="Ask" class="push">↑</button></div>
+<div class="row"><select id="model" aria-label="Answer model" title="Answer model"><option value="" title="Apple Intelligence">Apple</option></select><select id="mode" aria-label="Screen context"><option value="selection">Selection only</option><option value="window">Window text</option><option value="screen">Screen text</option><option value="pickWindow">Choose window…</option><option value="pickScreen">Choose display…</option></select><small id="hint"></small><button id="send" aria-label="Ask" class="push">↑</button></div>
 </form>
 <script>
 const $ = s => document.querySelector(s)
 const call = (action,text='',model='',id='') => window.webkit.messageHandlers.margin.postMessage({action,text,model,id})
 const queue=[], model=$('#model'), pending=$('#pending')
 function occupancy(){call('occupied',current||busy||input.value||quote||scope==='snapshot'?'yes':'no')}
+let modelInfo=null
+// Built-in Apple Intelligence, local Ollama models, then added cloud models (cloud:<id>).
+// A pane starts on the default model and keeps its own choice while that model exists.
 async function models(){
-  const installed=await call('models')
-  if(!Array.isArray(installed))return
-  const previous=model.value
-  model.length=1
-  for(const name of installed)model.add(new Option(name.replace(/:latest$/,''),name))
-  model.value=installed.includes(previous)?previous:''
+  const list=await call('modelList')
+  if(!list||!Array.isArray(list.ollama))return
+  modelInfo=list
+  const previous=model.value, first=!model.dataset.ready
+  model.replaceChildren(new Option('Apple',''))
+  model.options[0].title='Apple Intelligence'
+  for(const name of list.ollama)model.add(new Option(name.replace(/:latest$/,''),name))
+  for(const c of list.cloud)model.add(new Option(c.name,'cloud:'+c.id))
+  const values=[...model.options].map(o=>o.value)
+  model.value=!first&&values.includes(previous)?previous:values.includes(list.default)?list.default:''
+  model.dataset.ready='yes'
+  if(prefs.open)drawModels()
 }
 const main=$('main'), input=$('form textarea'), form=$('form'), menu=$('nav')
 let notes=[], current, parentNote, source={}, quote='', busy=false, historyOpen=false, initialized=false
@@ -1146,6 +1184,7 @@ async function preferences(){
     await call('settings','open');prefs.showModal()
   }
   applyPreferences(await call('preferences'))
+  models()
 }
 
 const onboarding=$('#onboarding')
@@ -1218,6 +1257,70 @@ for(const key of Object.keys(glassInputs)){
   glassInputs[key].onchange=()=>sendGlass(key,true)
 }
 $('#resetGlass').onclick=async()=>{try{applyPreferences(await call('glassOpacity','reset'))}catch(err){error(err)}}
+// Settings → Models. Keys go to Swift once, into the Keychain, and are never read back.
+const PROVIDERS={anthropic:'Anthropic',openai:'OpenAI',gemini:'Google Gemini',compatible:'OpenAI-compatible'}
+const MODEL_HINTS={anthropic:'Model id, such as claude-…',openai:'Model id, such as gpt-…',gemini:'Model id, such as gemini-…',compatible:'Model id, as the server names it'}
+const plainError=e=>String(e?.message||e).replace(/^[a-z]+\|/,'')
+function modelRow(title,detail,actions=[]){
+  const row=el('div','','mrow'), text=el('div')
+  text.append(el('b',title),el('span',detail))
+  row.append(text,...actions)
+  return row
+}
+function drawModels(){
+  const list=modelInfo
+  if(!list)return
+  const pick=$('#defaultModel'), rows=$('#modelRows')
+  pick.replaceChildren(new Option('Apple Intelligence',''))
+  for(const name of list.ollama)pick.add(new Option(name.replace(/:latest$/,'')+' (Ollama)',name))
+  for(const c of list.cloud)pick.add(new Option(c.name+' ('+PROVIDERS[c.provider]+')','cloud:'+c.id))
+  pick.value=[...pick.options].some(o=>o.value===list.default)?list.default:''
+  rows.replaceChildren(
+    modelRow('Apple Intelligence',list.apple?'Built in · on this Mac':'Built in · turn it on in System Settings'),
+    modelRow('Ollama',list.ollama.length?list.ollama.length+' local model'+(list.ollama.length===1?'':'s')+': '+list.ollama.map(n=>n.replace(/:latest$/,'')).join(', '):'No local models found. Start Ollama and pull a model to use it here.'))
+  for(const c of list.cloud){
+    const status=el('small','')
+    const test=el('button','Test'), remove=el('button','Remove')
+    test.type=remove.type='button'
+    test.onclick=async()=>{
+      status.className='';status.textContent='Testing…'
+      try{const reply=await call('modelTest',JSON.stringify({id:c.id}));status.textContent='Connected · replied “'+reply.trim()+'”'}
+      catch(e){status.className='error';status.textContent=plainError(e)}
+    }
+    remove.onclick=async()=>{
+      if(remove.textContent!=='Confirm'){remove.textContent='Confirm';setTimeout(()=>remove.textContent='Remove',3000);return}
+      try{modelInfo=await call('modelRemove',c.id);drawModels()}catch(e){status.className='error';status.textContent=plainError(e)}
+    }
+    const row=modelRow(c.name,PROVIDERS[c.provider]+' · '+c.model+(c.hasKey?'':' · no key'),[test,remove])
+    row.firstChild.append(status)
+    rows.append(row)
+  }
+}
+function modelForm(){
+  return {provider:$('#mProvider').value,model:$('#mModel').value,name:$('#mName').value,baseURL:$('#mBase').value,key:$('#mKey').value}
+}
+function modelStatus(text,kind=''){$('#mStatus').className=kind;$('#mStatus').textContent=text}
+$('#mProvider').onchange=()=>{
+  const p=$('#mProvider').value
+  $('#mBase').hidden=p!=='compatible'
+  $('#mModel').placeholder=MODEL_HINTS[p]
+  $('#mKey').placeholder=p==='compatible'?'API key (if the server needs one)':'API key'
+}
+$('#mProvider').onchange()
+$('#mTest').onclick=async()=>{
+  modelStatus('Testing…')
+  try{const reply=await call('modelTest',JSON.stringify(modelForm()));modelStatus('Connected · replied “'+reply.trim()+'”','ok')}
+  catch(e){modelStatus(plainError(e),'error')}
+}
+$('#mAdd').onclick=async()=>{
+  try{
+    modelInfo=await call('modelAdd',JSON.stringify(modelForm()))
+    for(const id of ['#mModel','#mName','#mBase','#mKey'])$(id).value=''
+    modelStatus('Added. It is in every pane’s model picker now.','ok')
+    drawModels()
+  }catch(e){modelStatus(plainError(e),'error')}
+}
+$('#defaultModel').onchange=async e=>{try{await call('modelDefault',e.target.value);if(modelInfo)modelInfo.default=e.target.value}catch(err){error(err)}}
 $('#branchSurface').onchange=async e=>{try{await call('branchSurface',e.target.value)}catch(err){error(err);applyPreferences(await call('preferences'))}}
 $('#showBubble').onchange=async e=>{bubble=e.target.checked;bubbleLabel();try{await call('bubble',bubble?'on':'off')}catch(err){error(err);applyPreferences(await call('preferences'))}}
 $('#bubbleWindow').onchange=async e=>{try{await call('bubbleContext',e.target.checked?'on':'off')}catch(err){error(err);applyPreferences(await call('preferences'))}}

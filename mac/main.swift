@@ -953,6 +953,16 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                     .merging(GlassOpacity.preferences) { a, _ in a }
     }
 
+    // Everything the model pickers and Settings → Models show. Keys are never included.
+    static func modelList() async -> [String: Any] {
+        ["default": CloudModels.defaultChoice, "apple": SystemLanguageModel.default.isAvailable,
+         "ollama": await LocalModels.installed(), "cloud": CloudModels.all().map(\.json)]
+    }
+    static func publishModels() {
+        guard let root = NSApp.delegate as? Companion else { return }
+        for pane in [root] + children where pane.ready { pane.evalJS("models()") }
+    }
+
     func publishPreferences() {
         guard let root = NSApp.delegate as? Companion, let prefs = try? preferences() else { return }
         for pane in [root]+Self.children where pane.ready {
@@ -1577,6 +1587,39 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
             case "models":
                 Task { @MainActor in respond(await LocalModels.installed(),nil) }
                 return
+            case "modelList":
+                Task { @MainActor in respond(await Self.modelList(), nil) }
+                return
+            case "modelDefault":
+                CloudModels.defaultChoice = text
+                Self.publishModels()
+            case "modelAdd":
+                guard let payload = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
+                    throw failure("Invalid model.")
+                }
+                let model = try CloudModels.make(payload)
+                try CloudModels.add(model, key: payload["key"] as? String ?? "")
+                Self.publishModels()
+                Task { @MainActor in respond(await Self.modelList(), nil) }
+                return
+            case "modelRemove":
+                CloudModels.remove(text)
+                Self.publishModels()
+                Task { @MainActor in respond(await Self.modelList(), nil) }
+                return
+            case "modelTest":
+                // Either a saved model by id, or the Add form's fields with a key that is not stored.
+                guard let payload = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] else {
+                    throw failure("Invalid model.")
+                }
+                let saved = (payload["id"] as? String).flatMap { id in CloudModels.all().first { $0.id == id } }
+                let model = try saved ?? CloudModels.make(payload)
+                let key = saved == nil ? (payload["key"] as? String ?? "") : nil
+                Task { @MainActor in
+                    do { respond(try await CloudModels.test(model, key: key), nil) }
+                    catch { respond(nil, describeFailure(error, cloud: model.label)) }
+                }
+                return
             case "working": setBusy(text == "yes")
             case "stop":
                 if text == answerID { answerTask?.cancel() }
@@ -1592,9 +1635,16 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
                             guard let self, self.answerID == id, !Task.isCancelled else { return }
                             self.callJS("streamUpdate(id, text)", arguments:["id":id,"text":value])
                         }
-                        let result = try await (model.isEmpty ? streamAnswer(text, system:system, onUpdate:update) : LocalModels.stream(text, model:model, system:system, onUpdate:update))
+                        let result: String
+                        if let cloud = CloudModels.find(model) {
+                            result = try await CloudModels.stream(cloud, prompt: text, system: system, onUpdate: update)
+                        } else if model.hasPrefix("cloud:") {
+                            throw failure("model|That model was removed. Choose another one.")
+                        } else {
+                            result = try await (model.isEmpty ? streamAnswer(text, system:system, onUpdate:update) : LocalModels.stream(text, model:model, system:system, onUpdate:update))
+                        }
                         respond(result,nil)
-                    } catch { respond(nil,describeFailure(error)) }
+                    } catch { respond(nil,describeFailure(error, cloud: CloudModels.find(model)?.label)) }
                     if self.answerID == id { self.answerTask = nil; self.answerID = "" }
                 }
                 return

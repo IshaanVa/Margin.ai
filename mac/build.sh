@@ -11,7 +11,7 @@ if [[ -n "$previous" && -z "$identity" ]]; then
     exit 1
 fi
 mkdir -p "$app/Contents/"{MacOS,Resources}
-swiftc -target "$(uname -m)-apple-macos26.0" main.swift Context.swift Pin.swift Commands.swift Sharing.swift Dreaming.swift -o "$app/Contents/MacOS/Margin"
+swiftc -target "$(uname -m)-apple-macos26.0" main.swift Context.swift Pin.swift Commands.swift Sharing.swift Dreaming.swift Models.swift -o "$app/Contents/MacOS/Margin"
 cp index.html "$app/Contents/Resources/"
 cp icon/AppIcon.icns "$app/Contents/Resources/"
 # The build number counts commits (plus one for uncommitted changes here), so it rises with every build that ships.

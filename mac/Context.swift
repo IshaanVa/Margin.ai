@@ -456,8 +456,12 @@ func streamAnswer(_ prompt: String, system: String = studyInstructions, onUpdate
 
 // The page shows model failures as "kind|message": a short plain sentence plus a kind
 // that picks its actions. Kinds: stopped, timeout, offline, ollama, apple, model.
-func describeFailure(_ error: Error) -> String {
+func describeFailure(_ error: Error, cloud: String? = nil) -> String {
     if error is CancellationError { return "stopped|Stopped." }
+    if let cloud, let url = error as? URLError,
+       [.cannotConnectToHost, .cannotFindHost, .secureConnectionFailed, .badURL].contains(url.code) {
+        return "model|Couldn't reach \(cloud). Check the base URL or your connection."
+    }
     if let url = error as? URLError {
         switch url.code {
         case .cancelled: return "stopped|Stopped."
@@ -485,6 +489,8 @@ func describeFailure(_ error: Error) -> String {
         }
     }
     let text = error.localizedDescription
+    // Cloud model errors arrive already worded as "kind|message".
+    if text.range(of: "^[a-z]+\\|", options: .regularExpression) != nil { return text }
     if text.hasPrefix("Enable Apple Intelligence") {
         return "apple|Apple Intelligence isn't available. Turn it on in System Settings, or switch to a local model."
     }
