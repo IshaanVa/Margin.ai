@@ -1,6 +1,6 @@
 # Margin Anywhere
 
-Requires macOS 26+ and either Apple Intelligence or local Ollama. Run `./mac/build.sh` from the repository root and open `mac/build/Margin Anywhere.app`. Quit an older copy first. The running copy is `mac/build/Margin Anywhere.app`. This app lives in the menu bar until quit. **About Margin Anywhere** (menu bar or app menu) and the bottom of Settings show the version and build number; the build number is the repository's commit count. The app icon is drawn by `icon/make-icon.swift`; rerun it with `swift mac/icon/make-icon.swift` after changing it. To share a copy with others, see `docs/notarization.md`.
+Requires macOS 26+ and either Apple Intelligence or local Ollama. Run `./mac/build.sh` from the repository root and open `mac/build/Margin Anywhere.app`. Quit an older copy first. The running copy is `mac/build/Margin Anywhere.app`. This app lives in the menu bar until quit. **About Margin Anywhere** (menu bar or app menu) and the bottom of Settings show the version and build number; the build number is the repository's commit count. The app icon is drawn by `icon/make-icon.swift`; rerun it with `swift mac/icon/make-icon.swift` after changing it. To share a copy with others, see `docs/notarization.md`. To test on a Mac someone is using, launch with `--margin-test-corner` (see `docs/testing.md`).
 
 ## Permissions and shortcuts
 

@@ -363,9 +363,38 @@ func answer(_ prompt: String) async throws -> String {
     return try await session.respond(to: prompt).content
 }
 
+// Test mode: launched with --margin-test-corner, every Margin pane, note, canvas and
+// bubble stays in a 480 x 360 pt box at the bottom right of the main display's visible
+// frame, whatever the cursor or saved sizes say. Off in any normal launch. Nothing is saved.
+enum TestCorner {
+    static let enabled = CommandLine.arguments.contains("--margin-test-corner")
+    static var box: CGRect {
+        guard let area = NSScreen.screens.first?.visibleFrame else { return .zero }
+        return CGRect(x: area.maxX - 480 - 16, y: area.minY + 16, width: 480, height: 360)
+    }
+    // Panes: shrink to fit and sit in the box's bottom-right corner.
+    static func fit(_ frame: CGRect) -> CGRect {
+        let b = box, w = min(frame.width, b.width), h = min(frame.height, b.height)
+        return CGRect(x: b.maxX - w, y: b.minY, width: w, height: h)
+    }
+    // Small windows such as the bubble: keep their size, move them inside the box.
+    static func place(_ frame: CGRect) -> CGRect {
+        let b = box
+        return CGRect(x: min(max(frame.minX, b.minX), b.maxX - frame.width),
+                      y: min(max(frame.minY, b.minY), b.maxY - frame.height), width: frame.width, height: frame.height)
+    }
+}
+
 class BubblePanel: NSPanel {
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+        super.setFrame(TestCorner.enabled ? TestCorner.place(frameRect) : frameRect, display: flag)
+    }
+    override func setFrameOrigin(_ point: NSPoint) {
+        guard TestCorner.enabled else { return super.setFrameOrigin(point) }
+        super.setFrame(TestCorner.place(CGRect(origin: point, size: frame.size)), display: true)
+    }
 }
 class SelectionButton: NSButton {
     var onContextMenu: ((NSEvent) -> Void)?
@@ -402,6 +431,16 @@ class Panel: NSPanel {
     override var canBecomeKey: Bool { true }
     override func cancelOperation(_ sender: Any?) {
         if let onClose { onClose() } else { orderOut(nil) }
+    }
+    override func setFrame(_ frameRect: NSRect, display flag: Bool) {
+        super.setFrame(TestCorner.enabled ? TestCorner.fit(frameRect) : frameRect, display: flag)
+    }
+    override func setFrame(_ frameRect: NSRect, display flag: Bool, animate: Bool) {
+        super.setFrame(TestCorner.enabled ? TestCorner.fit(frameRect) : frameRect, display: flag, animate: animate)
+    }
+    override func setFrameOrigin(_ point: NSPoint) {
+        guard TestCorner.enabled else { return super.setFrameOrigin(point) }
+        super.setFrame(TestCorner.fit(CGRect(origin: point, size: frame.size)), display: true)
     }
     var canvas = false
     var manual = false
