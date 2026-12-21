@@ -244,6 +244,30 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
  .branchRow button:hover .ico-float{transform:translateY(-1.5px) rotate(-4deg)}
  .branchRow button:hover .ico-branch{transform:rotate(-5deg)}
 }
+#tour{overflow:auto;background:var(--bg);padding:14px 18px}
+#tour .row{justify-content:space-between}
+#tourHeading{font-size:var(--t-display);outline:none;margin:6px 0}
+#tourHint,#tourStage{font-size:var(--t-control)}
+#tourHint{color:var(--sub);margin:4px 0 12px}
+#tourStage{display:grid;align-items:center;min-height:132px;background:var(--card);border:1px solid var(--line);border-radius:15px;padding:10px;margin-bottom:10px}
+.tour-sample{text-align:center}
+.tour-sample small,.tour-sample strong{display:block;margin:5px 0}
+.tour-sample mark{color:inherit;background:color-mix(in srgb,var(--wine) 20%,transparent);border-radius:4px;padding:2px}
+.tour-sample blockquote{margin:10px auto;width:fit-content}
+.tour-button{display:inline-flex;gap:4px;align-items:center;background:var(--bg);color:var(--wine);margin:2px;font-size:var(--t-small)}
+#tourStage .tour-bubble{position:relative;width:24px;height:24px;border-radius:50%;background:linear-gradient(100deg,#7a1f3d,#d9748f 50%,#f0a35e);vertical-align:middle}
+.tour-bubble::after{content:'';position:absolute;left:7px;top:5px;width:4px;height:14px;border-radius:2px;background:white;box-shadow:6px 3px 0 -1px white}
+.tour-note,.tour-node{display:block;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.tour-note{margin:8px auto;width:70%;text-align:left;color:var(--sub)}
+.tour-canvas{display:flex;align-items:center;justify-content:center;gap:24px;height:70px;background:radial-gradient(var(--line) 1px,transparent 1px) 0 0/12px 12px}
+.tour-child{position:relative}
+.tour-child::before{content:'';position:absolute;width:24px;right:100%;top:50%;border-top:1px solid var(--wine)}
+.tour-floating{background:none}
+.tour-floating .tour-child{transform:translateY(9px)}
+.tour-floating .tour-node{box-shadow:0 4px 12px #20091822}
+.tour-floating .tour-child::before{display:none}
+#tourNext{margin-left:auto;background:#85243e;color:white;padding-inline:16px}
+#tourSkip,#startTour{color:var(--wine)}
 </style>
 <header><button id="historyBtn" title="History" aria-label="History"><b>Margin</b></button>
 <button id="searchBtn" class="push" title="Search notes (⌘K)" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>
@@ -266,7 +290,7 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <div class="row"><label for="branchSurface">Branch layout</label><select id="branchSurface"><option value="canvas">Canvas window</option><option value="screen">Screen floaters</option></select></div>
 <small>Open branches inside an expandable canvas window or as linked floating notes on screen. Option-click Branch (or use the secondary action) to switch once.</small>
 <div class="row grp"><h3>Setup</h3></div>
-<div class="row"><span>Walk through permissions and models again.</span><button id="openOnboarding">Open setup guide</button></div>
+<div class="row"><button id="openOnboarding">Open setup guide</button><button id="replayTour">Take a quick tour</button></div>
 </section>
 <section id="glassSection" data-pane="appearance" aria-labelledby="pref-toggle-appearance">
 <div class="row grp"><h3>Window opacity</h3><button id="resetGlass" type="button">Reset</button></div>
@@ -310,6 +334,12 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <section class="about" data-pane="about" aria-labelledby="pref-toggle-about">
 <b>Margin</b><p>Margin Anywhere</p><small id="version"></small><small id="copyright"></small></section>
 </div></dialog>
+<dialog id="tour" aria-labelledby="tourHeading">
+<div class="row"><small id="tourCount"></small><button id="tourSkip">Skip tour</button></div>
+<h2 id="tourHeading" tabindex="-1"></h2><p id="tourHint"></p>
+<div id="tourStage" aria-live="polite"></div>
+<div class="row"><button id="tourBack">Back</button><button id="tourNext">Next</button></div>
+</dialog>
 <dialog id="onboarding" aria-label="Welcome to Margin">
 <div class="row"><small class="progress" id="onboardProgress"></small><button id="onboardSkip">Skip setup</button></div>
 <h2 id="onboardTitle"></h2><p id="onboardText"></p><p id="onboardStatus" role="status"></p>
@@ -317,7 +347,7 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <div class="row"><small id="onboardSizeNote"></small><button id="onboardChooseSize" type="button">Choose window size…</button></div>
 </div>
 <div class="row"><button id="onboardAction" hidden></button></div>
-<div class="row"><button id="onboardBack">Back</button><button id="onboardNext">Continue</button></div>
+<div class="row"><button id="onboardBack">Back</button><button id="startTour" hidden>Take a quick tour</button><button id="onboardNext">Continue</button></div>
 </dialog>
 
 <nav hidden><button id="config">Settings…</button><button id="paste">Attach copied text</button><button id="bubble">Selection bubble</button><button id="remove">Delete note</button><button id="quit">Quit Margin</button></nav>
@@ -461,7 +491,7 @@ async function summon(context){
   applyPreferences(early||await call('preferences'))
   // Refresh after the note is on screen, in case access or settings changed meanwhile.
   if(early)setTimeout(()=>call('preferences').then(applyPreferences).catch(()=>{}),0)
-  if(!localStorage.getItem('marginOnboardingDone')&&!onboarding.open)openOnboarding()
+  if(!localStorage.getItem('marginOnboardingDone')&&!onboarding.open&&!tour.open)openOnboarding()
   if(!input.value && (context.quote || !current))reset(context.quote)
   else render()
   if(context.paste==='yes'&&!quote)error(source.access==='no'
@@ -1262,6 +1292,7 @@ async function changeKeys(next){
   }catch(e){$('#prefError').textContent=e.message||String(e)}
 }
 async function preferences(pane){
+  if(tour.open||sizePicker.open)return
   menu.hidden=true
   refreshPrefSections()
   if(typeof pane==='string')setPrefSection(pane,true,true)
@@ -1293,6 +1324,7 @@ function drawOnboarding(){
   const action=$('#onboardAction'); action.hidden=![1,2].includes(onboardStep)
   action.textContent=onboardStep===1?'Open accessibility settings':'Open screen settings'
   $('#onboardBack').hidden=onboardStep===0
+  $('#startTour').hidden=onboardStep!==onboardSteps.length-1
   $('#onboardNext').textContent=onboardStep===onboardSteps.length-1?'Done':'Continue'
 }
 async function refreshOnboarding(){
@@ -1315,7 +1347,7 @@ $('#onboardBack').onclick=()=>{onboardStep--;drawOnboarding();if(onboardStep===4
 $('#onboardNext').onclick=()=>{if(onboardStep===onboardSteps.length-1){localStorage.setItem('marginOnboardingDone','yes');onboarding.close()}else{onboardStep++;drawOnboarding();if(onboardStep===4)chooseWindowSize()}}
 $('#onboardSkip').onclick=()=>{localStorage.setItem('marginOnboardingDone','yes');onboarding.close()}
 $('#onboardAction').onclick=()=>call(onboardStep===1?'access':'recording')
-onboarding.onclose=async()=>{clearInterval(onboardTimer);await call('settings','close');sizePanel();input.focus()}
+onboarding.onclose=async()=>{clearInterval(onboardTimer);if(tour.open)return;await call('settings','close');sizePanel();input.focus()}
 
 const sizePicker=$('#sizePicker')
 const sampleHeader=$('header').cloneNode(true)
@@ -1498,7 +1530,7 @@ $('#quit').onclick=()=>call('quit')
 document.onkeydown=e=>{
   const flags=+e.metaKey+2*e.altKey+4*e.ctrlKey+8*e.shiftKey
   const key=e.code.replace(/^(Key|Digit)/,'')
-  if(sizePicker.open)return
+  if(sizePicker.open||tour.open)return
   if(prefs.open){
     if(!recording)return
     e.preventDefault()
@@ -1521,4 +1553,107 @@ document.onkeydown=e=>{
   }
 }
 document.onclick=e=>{if(!e.target.closest('nav,#more'))menu.hidden=true;if(!e.target.closest('#forward,#choices'))choices.hidden=true}
+// Practice only. Nothing in the tour asks a model, selects outside text or saves a note.
+const tour=$('#tour'), tourStage=$('#tourStage')
+const tourSteps=[
+  ['Open a note anywhere','Use the shortcut in any app for a fresh floating note. Try the button below.'],
+  ['Bring a passage with you','Highlight text in a supported app, then click the Margin bubble. Try it on the highlighted words.'],
+  ['Ask about the passage','Send this sample question and watch the answer appear. You can stop a real reply as it streams.'],
+  ['Follow a thought','Branch links a follow-up on the canvas. Float opens it in a separate window. Try both layouts.'],
+  ['Make Margin yours','Open ••• → Settings to choose a model or edit how Margin teaches you. Explore the options below.']
+]
+let tourIndex=0, stopTour
+function showTourStep(index){
+  stopTour?.()
+  tourIndex=index
+  $('#tourCount').textContent='Practice · '+(index+1)+' of '+tourSteps.length
+  $('#tourHeading').textContent=tourSteps[index][0]
+  $('#tourHint').textContent=tourSteps[index][1]
+  $('#tourBack').hidden=index===0
+  $('#tourNext').textContent=index===tourSteps.length-1?'Finish':'Next'
+  stopTour=drawTourStep(tourStage,index,chord(bindings.toggle))
+  $('#tourHeading').focus({preventScroll:true})
+  tour.scrollTop=0
+}
+async function openTour(){
+  if(sizePicker.open)return
+  if(!tour.open){
+    if(!prefs.open&&!onboarding.open)await call('settings','open')
+    tour.showModal()
+  }
+  showTourStep(0)
+}
+$('#replayTour').onclick=()=>openTour()
+$('#startTour').onclick=()=>{
+  localStorage.setItem('marginOnboardingDone','yes')
+  openTour()
+  onboarding.close()
+}
+$('#tourBack').onclick=()=>showTourStep(tourIndex-1)
+$('#tourNext').onclick=()=>tourIndex===tourSteps.length-1?tour.close():showTourStep(tourIndex+1)
+$('#tourSkip').onclick=()=>tour.close()
+tour.onclose=async()=>{
+  stopTour?.()
+  tourStage.replaceChildren()
+  if(prefs.open||onboarding.open)return
+  await call('settings','close')
+  sizePanel()
+  input.focus()
+}
+function drawTourStep(stage,step,shortcut){
+  stage.replaceChildren()
+  let timer
+  const button=(text,fn,icon)=>{
+    const b=el('button',text,'tour-button')
+    if(icon)iconLabel(b,icon,text)
+    b.onclick=fn
+    return b
+  }
+  const sample=el('div','','tour-sample')
+  stage.append(sample)
+  if(step===0){
+    sample.append(button(shortcut,()=>{
+      sample.replaceChildren(el('b','Margin'),el('div','Ask Margin…','tour-note'))
+    }),el('small','Sample only · nothing is saved'))
+  }else if(step===1){
+    const passage=el('p','Leaves change color as ')
+    passage.append(el('mark','days get shorter'),'.')
+    const bubble=button('',()=>{
+      sample.replaceChildren(el('small','Attached to your note'),el('blockquote','days get shorter'))
+    })
+    bubble.classList.add('tour-bubble')
+    bubble.setAttribute('aria-label','Ask Margin about the highlighted words')
+    passage.append(' ',bubble)
+    sample.append(passage)
+  }else if(step===2){
+    const answer=el('p','','tour-answer')
+    const send=button('Send question ↑',()=>{
+      clearInterval(timer)
+      const text='Trees break down green chlorophyll, revealing yellow and orange pigments.'
+      answer.textContent=''
+      if(matchMedia('(prefers-reduced-motion: reduce)').matches){answer.textContent=text;return}
+      let i=0
+      timer=setInterval(()=>{answer.textContent=text.slice(0,++i);if(i===text.length)clearInterval(timer)},19)
+    })
+    sample.append(el('strong','Why do leaves change color?'),send,answer)
+  }else if(step===3){
+    const canvas=el('div','','tour-canvas')
+    canvas.append(el('span','Leaf color','tour-node'))
+    function layout(floating){
+      canvas.classList.toggle('tour-floating',floating)
+      canvas.replaceChildren(el('span','Leaf color','tour-node'),el('span','Chlorophyll','tour-node tour-child'))
+      canvas.setAttribute('aria-label',floating?'Separate floating windows':'Linked notes on the canvas')
+    }
+    sample.append(canvas,button('Branch',()=>layout(false),'branch'),button('Float',()=>layout(true),'float'))
+  }else{
+    const detail=el('p','Choose a section to see what it does.','tour-explanation')
+    sample.append(detail)
+    for(const [name,copy] of [
+      ['Models','Choose a default model or add a cloud provider. Switch models in any note.'],
+      ['Learning profile','Edit or reset your teaching preferences. Try “Start with a concrete example.”'],
+      ['Dreaming','When idle, Margin learns from how you ask for clarification. You can turn it off or choose Dream now.']
+    ])sample.append(button(name,()=>{detail.textContent=copy}))
+  }
+  return ()=>clearInterval(timer)
+}
 </script>

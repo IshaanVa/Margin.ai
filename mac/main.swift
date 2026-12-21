@@ -861,6 +861,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         status.autoenablesItems = false
         status.addItem(withTitle: "New Note", action: #selector(newNote), keyEquivalent: "").target = self
         status.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: "").target = self
+        status.addItem(withTitle: "Take a Quick Tour…", action: #selector(openTour), keyEquivalent: "").target = self
         dreamMenuItem = status.addItem(withTitle: "Dream now", action: #selector(dreamNow), keyEquivalent: "")
         dreamMenuItem?.target = self
         let bubbleToggle = status.addItem(withTitle: "Show selection bubble", action: #selector(toggleBubbleMenu(_:)), keyEquivalent: "")
@@ -899,17 +900,17 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
 
     @objc func newNote() { openComment("") }
 
-    @objc func openSettings() {
+    @objc func openTour() { openGuide(tour: true) }
+    @objc func openSettings() { openGuide(tour: false) }
+    func openGuide(tour: Bool) {
         let target = ([self] + Self.children).first { $0.panel.isKeyWindow } ?? self
-        if !target.panel.isVisible { target.present("") }
+        if !target.panel.isVisible { target.present("", origin: tour ? .service : .shortcut) }
         target.panel.makeKeyAndOrderFront(nil)
-        if target.ready { target.evalJS("preferences()") }
-        else {
-            // The page invokes this once its navigation completes.
-            target.openSettingsWhenReady = true
-        }
+        let script = tour ? "openTour()" : "preferences()"
+        if target.ready { target.evalJS(script) }
+        else { target.pendingGuide = script }
     }
-    var openSettingsWhenReady = false
+    var pendingGuide: String?
 
     @objc func closeWindow() {
         guard let target = ([self] + Self.children).first(where: { $0.panel.isKeyWindow }) else { return }
@@ -1097,7 +1098,7 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         crashed = false
         if let done = onLoaded { onLoaded = nil; done() }
         if summoned { deliver() } else { evalJS("warm()") }
-        if openSettingsWhenReady { openSettingsWhenReady = false; evalJS("preferences()") }
+        if let script = pendingGuide { pendingGuide = nil; evalJS(script) }
     }
 
     // A spare whose page process died is dropped; a pane in use reloads its page.

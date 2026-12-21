@@ -34,3 +34,7 @@ report=$(mktemp)
 open -n -W --stdout "$report" "mac/build/Margin Anywhere.app" --args --check-access com.apple.TextEdit com.apple.Preview
 cat "$report"
 ```
+
+### Quick tour
+
+Choose **Take a quick tour** at the end of setup, in **Settings → General**, or from the menu bar. Five practice steps cover opening notes, attaching a selection, asking a question, branching on the canvas or floating a note, and personalizing answers. The samples run locally without reading another app, calling a model, saving notes, or changing preferences. Skip or replay the tour at any time.
