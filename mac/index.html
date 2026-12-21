@@ -146,6 +146,25 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 #onboarding .row{justify-content:space-between;gap:8px} #onboarding button{padding:7px 10px;background:var(--bg);color:var(--wine)}
 #onboarding .progress{font-size:11px;color:var(--sub)} #onboarding [hidden]{display:none!important}
 #attach{font-size:12px;padding:3px 10px;color:var(--wine)}
+/* Markdown answers */
+.md>:first-child{margin-top:0}
+.md p{margin:8px 0}
+.md h3,.md h4,.md h5,.md h6{margin:12px 0 4px;font-weight:600;line-height:1.3}
+.md h3{font-size:15px}.md h4{font-size:14px}.md h5,.md h6{font-size:13px;color:var(--sub)}
+.md ul,.md ol{margin:6px 0;padding-left:20px}
+.md li{margin:3px 0;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+.md li::marker{color:var(--sub)}
+.md code{font:12.5px/1.4 ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--line);padding:1px 4px;border-radius:5px}
+.md pre{margin:8px 0;padding:9px 11px;background:var(--line);border-radius:9px;overflow:auto;max-height:280px}
+.md pre code{background:none;padding:0;font-size:12px;white-space:pre}
+.md a{color:var(--wine);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px;cursor:pointer}
+.md blockquote{max-height:none;font:inherit;font-style:italic}
+.md hr{border:none;border-top:1px solid var(--line);margin:10px 0}
+.tools{display:flex;gap:2px;margin:-2px 0 6px -4px}
+.tools button{color:var(--sub);font-size:12px;font-weight:400;padding:3px 5px}
+.tools button:hover{color:var(--wine)}
+.tools button.done{color:var(--wine)}
+#pending .md{max-height:150px;overflow:auto;margin:6px 0}
 #profile{display:block;width:100%;margin-top:8px;font-size:13px;line-height:1.45;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
 #profile:focus{border-color:var(--wine)}
 #dreamStatus.error{color:var(--wine)}
@@ -231,9 +250,10 @@ let notes=[], current, parentNote, source={}, quote='', busy=false, historyOpen=
 let streamID='', streamText='', streamStage='', streamStopped=false
 function streamUpdate(id,text){if(id!==streamID||streamStopped)return;const first=!streamText;streamText=text;drawPending();if(first)sizePanel()}
 function drawPending(){
-  if(!busy||!queue.length)return
+  const job=queue[0]||retrying
+  if(!busy||!job)return
   const stop=el('button','Stop');stop.type='button';stop.onclick=()=>{logSignal({kind:'stop',length:streamText.length<200?'early':streamText.length<700?'mid':'late',styles:stylesOf(streamText)});streamStopped=true;streamStage='Stopping…';drawPending();call('stop',streamID)}
-  pending.replaceChildren(el('strong',queue[0].question),el('small',streamStopped?'Stopping…':streamText?'Answering…':streamStage),...(streamText?[el('p',streamText)]:[]),stop)
+  pending.replaceChildren(el('strong',job.question),el('small',streamStopped?'Stopping…':streamText?'Answering…':streamStage),...(streamText?[md(streamText)]:[]),stop)
 }
 input.oninput=occupancy
 const pick=$('#pick')
@@ -405,13 +425,147 @@ function iconLabel(button,name,text){
   button.replaceChildren(svg,document.createTextNode(text))
   return button
 }
+// Markdown to DOM. Every node is built with createElement and text nodes, so model
+// output can never inject HTML. Links open in the default browser through Swift.
+function md(text=''){
+  const root=el('div','','md'), lines=String(text).replace(/\r/g,'').split('\n')
+  let para=null, list=null, i=0
+  while(i<lines.length){
+    const line=lines[i]
+    const fence=line.match(/^\s*(`{3,}|~{3,})\s*([\w+#.-]*)/)
+    if(fence){
+      para=list=null
+      const code=[]
+      for(i++;i<lines.length&&!lines[i].trim().startsWith(fence[1]);i++)code.push(lines[i])
+      i++
+      const pre=document.createElement('pre'), c=document.createElement('code')
+      c.textContent=code.join('\n')
+      if(fence[2])pre.dataset.lang=fence[2]
+      pre.append(c);root.append(pre);continue
+    }
+    if(!line.trim()){para=list=null;i++;continue}
+    const heading=line.match(/^(#{1,6})\s+(.*?)\s*#*\s*$/)
+    if(heading){
+      para=list=null
+      const h=document.createElement('h'+Math.min(6,heading[1].length+2))
+      inline(h,heading[2]);root.append(h);i++;continue
+    }
+    if(/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)){para=list=null;root.append(document.createElement('hr'));i++;continue}
+    if(/^\s*>/.test(line)){
+      para=list=null
+      const inner=[]
+      for(;i<lines.length&&/^\s*>/.test(lines[i]);i++)inner.push(lines[i].replace(/^\s*>\s?/,''))
+      const q=document.createElement('blockquote');q.append(md(inner.join('\n')));root.append(q);continue
+    }
+    const bullet=line.match(/^\s*([-*+•]|\d{1,3}[.)])\s+(.*)$/)
+    if(bullet){
+      para=null
+      const ordered=/\d/.test(bullet[1])
+      if(!list||list.ordered!==ordered){
+        list=document.createElement(ordered?'ol':'ul');list.ordered=ordered
+        if(ordered&&parseInt(bullet[1])>1)list.start=parseInt(bullet[1])
+        root.append(list)
+      }
+      const li=document.createElement('li');inline(li,bullet[2]);list.append(li);i++;continue
+    }
+    if(list&&/^\s{2,}\S/.test(line)){list.lastChild.append('\n');inline(list.lastChild,line.trim());i++;continue}
+    list=null
+    if(para)para.append('\n')
+    else{para=document.createElement('p');root.append(para)}
+    inline(para,line);i++
+  }
+  return root
+}
+const INLINE=/(`+)([\s\S]+?)\1|\*\*(?=\S)([\s\S]+?)\*\*|__(?=\S)([\s\S]+?)__|\*(?=[^\s*])([^*]+?)\*|(?<!\w)_(?=[^\s_])([^_]+?)_(?!\w)|\[([^\]]+)\]\(\s*<?((?:[^()\s<>]|\([^()\s]*\))+)>?(?:\s+"[^"]*")?\s*\)|(https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"])/g
+function inline(node,text){
+  let last=0,m
+  const re=new RegExp(INLINE)
+  while((m=re.exec(text))){
+    if(m.index>last)node.append(text.slice(last,m.index))
+    if(m[1]){const c=document.createElement('code');c.textContent=m[2];node.append(c)}
+    else if(m[3]||m[4]){const b=document.createElement('strong');inline(b,m[3]||m[4]);node.append(b)}
+    else if(m[5]||m[6]){const e=document.createElement('em');inline(e,m[5]||m[6]);node.append(e)}
+    else if(m[7])node.append(link(m[8],m[7]))
+    else node.append(link(m[9]))
+    last=re.lastIndex
+  }
+  if(last<text.length)node.append(text.slice(last))
+}
+function plain(text=''){return String(text).replace(/```[\w+#.-]*\n?/g,'').replace(/[*_`#>]+/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1')}
+function link(url,label){
+  const a=document.createElement(/^(https?:|mailto:)/i.test(url)?'a':'span')
+  if(a.tagName==='A'){a.href=url;a.title=url}
+  if(label)inline(a,label);else a.textContent=url
+  return a
+}
+document.addEventListener('click',e=>{
+  const a=e.target.closest?.('.md a')
+  if(!a)return
+  e.preventDefault()
+  call('open',a.getAttribute('href')).catch(err=>error(err))
+})
+// Retry reuses the exact prompt and model of answers from this session. Older
+// answers rebuild the prompt from the note chain, without screen text.
+const retryContext=new WeakMap()
+let retrying=null
+function answerTools(target,owner){
+  const row=el('div','','tools')
+  const copy=el('button','Copy'), again=el('button','Retry')
+  copy.type=again.type='button'
+  copy.title='Copy this answer as Markdown'
+  again.title='Ask the same question again with the same context and model'
+  copy.onclick=async()=>{
+    try{await call('copy',target.answer);copy.textContent='Copied';copy.classList.add('done')}
+    catch(e){copy.textContent='Copy failed'}
+    setTimeout(()=>{copy.textContent='Copy';copy.classList.remove('done')},1400)
+  }
+  again.disabled=busy
+  again.onclick=()=>retryAnswer(target,owner)
+  row.append(copy,again)
+  return row
+}
+function rebuildPrompt(target,owner){
+  const byId=id=>current.items.find(x=>x.id===id)
+  let prior, quoted=''
+  if(owner){
+    const before=owner.replies.slice(0,owner.replies.indexOf(target)).flatMap(t=>[t.question,t.answer])
+    const up=owner.parent?byId(owner.parent):null
+    prior=[up?buildChain(up):source.parentChain||'',[owner.quote,owner.question,owner.answer,...before].filter(Boolean).join('\n')].filter(Boolean).join('\n').slice(-2600)
+  }else{
+    const up=target.parent?byId(target.parent):null
+    prior=up?buildChain(up):source.parentChain||''
+    quoted=target.quote||''
+  }
+  return 'Screen reference:\n\nPrevious notes:\n'+prior+'\nQuoted passage:\n'+quoted+'\nFinal question: '+target.question
+}
+async function retryAnswer(target,owner,choice){
+  if(busy||!current)return
+  const saved=retryContext.get(target)
+  const ctx={prompt:saved?.prompt||rebuildPrompt(target,owner),choice:choice??saved?.choice??model.value}
+  busy=true;retrying=target;call('working','yes')
+  streamID=crypto.randomUUID();streamText='';streamStopped=false;streamStage='Thinking…'
+  $('#notice').textContent=''
+  render()
+  try{
+    const answer=await call('ask',ctx.prompt,ctx.choice,streamID)
+    if(streamStopped)throw new Error('Stopped')
+    if(!String(answer||'').trim())throw new Error('The model returned an empty answer.')
+    target.answer=answer
+    retryContext.set(target,ctx)
+    await save()
+  }catch(e){if(!streamStopped)error(e)}
+  busy=false;retrying=null;streamID='';call('working','no')
+  if(queue.length)return respond()
+  call('settled')
+  render()
+}
 function makeCard(item){
   const card=el('article','','')
   card.dataset.id=item.id
   if(parentNote===item) card.classList.add('active')
   card.append(el('small',item.parent?'Note '+item.id:current?.branchOf?.question?'Branch · '+current.branchOf.question:current.app||'Margin note'))
   if(item.quote) card.append(el('blockquote',item.quote))
-  const body=el('p',item.answer), btn=iconLabel(el('button'),'branch','Branch')
+  const body=md(item.answer), btn=iconLabel(el('button'),'branch','Branch')
   const useScreen=!wide&&branchSurface==='screen'
   const altMode=useScreen?'canvas':'screen'
   const altBtn=iconLabel(el('button','','branchAlt'),useScreen?'canvas':'float',useScreen?'Canvas':'Float')
@@ -419,7 +573,7 @@ function makeCard(item){
   altBtn.title=useScreen?'Open this branch in a canvas window':'Open this branch as a linked floating note on screen'
   let selected=''
   card.onmouseup=e=>{
-    if(!e.target.closest("p"))return
+    if(!e.target.closest('.md'))return
     const s=getSelection()
     selected=card.contains(s.anchorNode)&&card.contains(s.focusNode)?s.toString().trim().slice(0,2400):''
     if(selected&&!busy&&bubble){
@@ -437,8 +591,8 @@ function makeCard(item){
   }
   btn.onclick=ev=>branch(item,selected,ev.altKey?altMode:(useScreen?'screen':'canvas'))
   altBtn.onclick=()=>branch(item,selected,altMode)
-  card.append(el('h2',item.question),body)
-  for(const turn of item.replies||[])card.append(el('h2',turn.question),el('p',turn.answer))
+  card.append(el('h2',item.question),body,answerTools(item))
+  for(const turn of item.replies||[])card.append(el('h2',turn.question),md(turn.answer),answerTools(turn,item))
   if(wide){
     const focus=el('button','Focus','focus')
     focus.onclick=()=>showNote(item)
@@ -663,13 +817,16 @@ async function respond(){
     const prompt='Screen reference:\n'+turnText.slice(start,start+budget)+'\nPrevious notes:\n'+prior+'\nQuoted passage:\n'+quote+'\nFinal question: '+question
     const answer=await call('ask',prompt,choice,streamID)
     if(streamStopped)throw new Error('Stopped')
+    if(!String(answer||'').trim())throw new Error('The model returned an empty answer.')
     if(!current){
       const app=turnScope==='snapshot'&&!quote?($('#snapshot')?.dataset.source||source.app):source.app
       current={id:crypto.randomUUID(),app,...(source.parentQuestion?{branchOf:{noteId:source.parentNoteId||'',itemId:Number(source.parentItemId)||1,question:source.parentQuestion}}:{}),items:[]}
       notes.unshift(current)
     }
-    if(parent&&!parentNote)(parent.replies??=[]).push({question,answer})
-    else current.items.push({id:current.items.length+1,parent:parent?.id,quote,question,answer})
+    const stored={question,answer}
+    if(parent&&!parentNote)(parent.replies??=[]).push(stored)
+    else current.items.push(Object.assign(stored,{id:current.items.length+1,parent:parent?.id,quote}))
+    retryContext.set(stored,{prompt,choice})
     parentNote=null
     quote=''
     await save()
@@ -683,7 +840,7 @@ async function respond(){
   if(queue.length)return respond()
   call('settled')
   render()
-  main.querySelector('article:last-of-type p:last-of-type')?.classList.add('new')
+  main.querySelector('article:last-of-type .md:last-of-type')?.classList.add('new')
 }
 input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit()}}
 $('#clear').onclick=()=>{if(!busy){if(quote)quote='';else if(parentNote)parentNote=null;else if(!current&&source.parentQuestion){source.parentQuestion='';source.parentChain=''}render()}}
@@ -720,7 +877,7 @@ function historyCards(){
     const item=match||note.items[0]
     const card=el('button','','entry')
     const count=note.items.length
-    card.append(el('small',(note.app||'Margin')+'  ·  '+count+(count===1?' note':' notes')),el('strong',item.question),el('span',item.answer))
+    card.append(el('small',(note.app||'Margin')+'  ·  '+count+(count===1?' note':' notes')),el('strong',item.question),el('span',plain(item.answer)))
     card.onclick=()=>selectResult(note,query?item:null)
     main.append(card)
   }
@@ -799,7 +956,7 @@ function filterPopup(){
       const match=fields.find(t=>t?.toLocaleLowerCase().includes(q))
       if(!match)continue
       const b=el('button','')
-      b.append(el('strong',item.question),el('small',match===item.question?item.answer:match))
+      b.append(el('strong',item.question),el('small',plain(match===item.question?item.answer:match)))
       b.onclick=()=>selectResult(note,item)
       results.append(b)
       if(results.children.length===60)return
