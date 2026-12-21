@@ -244,12 +244,18 @@ function error(e){$('#notice').textContent=e.message||String(e);sizePanel()}
 const mode=$('#mode')
 let scope='selection',wide=false,transcript='',bubble=true,branchSurface='canvas',changingMode=false
 function bubbleLabel(){ $('#bubble').textContent=(bubble?'Hide':'Show')+' selection bubble' }
+// A spare pane loads its notes before it is shown. Summon reloads them, since
+// other panes may have saved since, but only while this pane holds no note.
+let warming
+function warm(){
+  if(!warming){models();warming=call('load').then(text=>{notes=JSON.parse(text);initialized=true}).catch(e=>{warming=null;throw e})}
+  return warming
+}
 async function summon(context){
-  if(!initialized){
-    models()
-    try { notes=JSON.parse(await call('load')); initialized=true }
-    catch(e){error(e);return}
-  }
+  try{
+    if(!initialized)await warm()
+    else if(!current&&!busy){models();notes=JSON.parse(await call('load'))}
+  }catch(e){error(e);return}
   if(busy){sizePanel();return}
   source=context
   $('#snapshot')?.remove()
@@ -766,7 +772,7 @@ $('#remove').onclick=async e=>{
 const prefs=$('#prefs'), keys=$('#keys')
 let bindings={toggle:{key:'M',flags:9},search:{key:'K',flags:1},new:{key:'N',flags:1},history:{key:'H',flags:9},collapse:{key:'M',flags:3}}
 let recording='', showHint=true
-const labels={toggle:'Show or hide Margin',search:'Search',new:'New note',history:'History',collapse:'Collapse note'}
+const labels={toggle:'Open a note (anywhere)',search:'Search',new:'New note',history:'History',collapse:'Collapse note'}
 const chord=({key,flags})=>(flags&4?'⌃':'')+(flags&2?'⌥':'')+(flags&8?'⇧':'')+(flags&1?'⌘':'')+key
 function displayHint(){
   $('#homeSearch').hidden=!showHint||historyOpen||!!current||busy||!!quote
@@ -839,7 +845,7 @@ async function preferences(){
 const onboarding=$('#onboarding')
 let onboardStep=0, onboardTimer, onboardChecking=false, onboardOpening=false, onboardPrefs=null, onboardModels=[]
 const onboardSteps=[
-  ['Your shortcut',()=>`Press ${chord(bindings.toggle)} to show or hide Margin from anywhere. You can change it in Settings.`],
+  ['Your shortcut',()=>`Press ${chord(bindings.toggle)} to open a new Margin note from anywhere. You can change it in Settings.`],
   ['Enable accessibility',()=>`Allow ${onboardPrefs?.accessPane||'Accessibility'} to bring selected text into Margin.`],
   ['Screen recording',()=> 'Optional: allow screen recording to use window or screen text as context. Selection-only mode works without it.'],
   ['Choose a model',()=> 'Margin can use Apple Intelligence or an installed local Ollama model. Enable Apple Intelligence in System Settings if needed.'],

@@ -738,7 +738,8 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
         }, 1, &event, nil, nil)
         Commands.shared.start()
         item.button?.toolTip = "Margin Anywhere"
-        showPanel()
+        present("")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { Self.prewarm() }
     }
 
 
@@ -900,53 +901,60 @@ class Companion: NSObject, NSApplicationDelegate, NSMenuDelegate, WKScriptMessag
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         ready = true
-        deliver()
+        if summoned { deliver() } else { evalJS("warm()") }
         if openSettingsWhenReady { openSettingsWhenReady = false; evalJS("preferences()") }
     }
 
+    var summoned = false
     func deliver() {
+        summoned = true
         guard ready else { return }
         callJS("await summon(context)", arguments: ["context": context])
     }
 
+    // The global shortcut always opens a new floating note. It never toggles,
+    // restores a pin or reuses the canvas pane, so repeated presses are predictable.
     @objc func showPanel() {
         guard !Sharing.shared.isPicking else { return }
-        // Take the selection before restoring a pin. A key nonactivating panel
-        // can still have the original document behind it with the same selection.
-        // A shortcut must not send Copy when nothing is selected.
+        let point = NSEvent.mouseLocation
+        var text = ""
+        // A key Margin pane means the user is already in Margin; its source app's
+        // selection is stale. A shortcut must not send Copy when nothing is selected.
         if !(NSApp.keyWindow is Panel), let app = NSWorkspace.shared.frontmostApplication, app != .current {
-            let point = NSEvent.mouseLocation
-            let text = selectedText(app,at:point)
-            if !text.isEmpty {
-                dismissBubble()
-                if occupied || importing || collapsed { openComment(text,point:point) }
-                else { present(text,point:point) }
-                return
-            }
+            text = selectedText(app,at:point)
         }
-        if collapsed { restore(); return }
-        if let key = NSApp.keyWindow as? Panel {
-            if key.settingsFrame != nil {
-                ([self] + Self.children).first(where: { $0.panel === key })?.evalJS("document.querySelectorAll('dialog[open]').forEach(dialog => dialog.close())")
-            } else if let child = Self.children.first(where: { $0.panel === key }) {
-                child.evalJS("document.getElementById('hide').click()")
-            } else { dismissPanel() }
-            return
-        }
-        if !importing { present("") }
+        dismissBubble()
+        openComment(text,point:point)
+    }
+
+    // One hidden pane with its page already loaded, so a new note appears at once.
+    static var spare: Companion?
+    static func takePane() -> Companion {
+        let pane = spare ?? {
+            let fresh = Companion()
+            fresh.setupPanel()
+            return fresh
+        }()
+        spare = nil
+        children.append(pane)
+        // Build the next spare after the open animation so it cannot cost a frame.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { prewarm() }
+        return pane
+    }
+    static func prewarm() {
+        guard spare == nil else { return }
+        let pane = Companion()
+        pane.setupPanel()
+        spare = pane
     }
 
     func openComment(_ text: String, origin:Origin = .shortcut, point:CGPoint? = nil) {
-        let child = Companion()
-        Self.children.append(child)
-        child.setupPanel()
+        let child = Self.takePane()
         child.present(text,origin:origin,point:point)
     }
 
     func openBranchFloater(quote: String, parentQuestion: String, parentChain: String, parentNoteId: String, parentItemId: String) {
-        let child = Companion()
-        Self.children.append(child)
-        child.setupPanel()
+        let child = Self.takePane()
         child.sourcePID = sourcePID
         child.windowID = windowID
         child.source = source
