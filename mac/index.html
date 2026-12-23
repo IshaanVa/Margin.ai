@@ -1,32 +1,46 @@
 <!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:">
 <title>Margin Anywhere</title>
 <style>
 *{box-sizing:border-box}
-:root{color-scheme:light dark;--wine:#83243f;--bg:#faf9f8;--ink:#252225;--sub:#747075;--line:#16122016;--card:white;--e-out:cubic-bezier(.25,.1,.25,1);--d-fast:.16s;font:14px -apple-system,sans-serif}
-@media(prefers-color-scheme:dark){:root{--wine:#f29fb6;--bg:#242326;--ink:#f6f4f5;--sub:#b1aeb3;--card:#303034;--line:#ffffff1a}}
-body{margin:0;display:flex;flex-direction:column;height:100vh;color:var(--ink);background:var(--bg);overflow:hidden;border:1px solid var(--line);border-radius:22px}
+:root{color-scheme:light dark;--wine:#83243f;--wine-hover:#ab3557;--wine-vivid:#c2185b;--bg:#faf9f8;--ink:#252225;--sub:#747075;--line:#16122016;--card:#ffffffa8;--surface:#ffffffeb;--e-out:cubic-bezier(.25,.1,.25,1);--d-fast:.16s;
+  /* Type scale: one set of sizes, line heights and weights for notes, canvas, onboarding and Settings.
+     Icon glyphs (close, new, send, back) and the header wordmark keep their own sizes. */
+  --t-micro:10px;--t-caption:11px;--t-small:12px;--t-control:13px;--t-body:14px;--t-lead:16px;--t-display:19px;--t-mark:22px;--t-code:12.5px;
+  --lh-tight:1.3;--lh-snug:1.4;--lh-body:1.5;--w-regular:400;--w-medium:500;--w-bold:600;
+  --f-serif:Georgia,serif;--f-mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+  font:var(--t-body) -apple-system,sans-serif}
+@media(prefers-color-scheme:dark){:root{--wine:#f29fb6;--wine-hover:#ffc6d6;--wine-vivid:#ff7fa3;--bg:#242326;--ink:#f6f4f5;--sub:#b1aeb3;--card:#303034ad;--surface:#2a2a2eeb;--line:#ffffff1a}}
+html{background:color-mix(in srgb,var(--bg) calc(var(--pane-fill,.58)*100%),transparent)}
+body{background:transparent}
+body{margin:0;display:flex;flex-direction:column;height:100vh;color:var(--ink);overflow:hidden;border-radius:22px}
 button,textarea,select{border:none;font:inherit;background:none;color:inherit}
-button,select{cursor:pointer;border-radius:9px;font-size:13px;font-weight:500;padding:7px 9px}
+button,select{cursor:pointer;border-radius:9px;font-size:var(--t-control);font-weight:var(--w-medium);padding:7px 9px}
 button:hover,select:hover{background:var(--line)}
 button:disabled{opacity:.45}
 header,.row,aside{display:flex;align-items:center;gap:4px}
 header{padding:10px 12px 8px 18px;color:var(--sub);user-select:none}
-b{font:italic 22px Georgia;letter-spacing:-1px;color:var(--wine)}
+b{font:italic var(--t-mark) var(--f-serif);letter-spacing:-1px;color:var(--wine)}
 .push{margin-left:auto}
 #hide,#fresh{font-size:20px;line-height:18px}
-nav{position:absolute;right:12px;top:49px;z-index:5;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:5px;box-shadow:0 8px 26px #2010221a}
-nav button{display:block;text-align:left;width:100%;padding:6px 10px}
+nav{position:absolute;right:12px;top:49px;z-index:5;background:var(--surface);backdrop-filter:blur(18px);border:1px solid var(--line);border-radius:14px;padding:5px;box-shadow:0 8px 26px #2010221a}
+nav button{display:flex;align-items:center;gap:7px;text-align:left;width:100%;padding:5px 12px 5px 8px}
+nav button::before{content:'';flex:none;width:20px;height:20px;background:currentColor;opacity:.85;-webkit-mask:var(--sym) center/20px 20px no-repeat;mask:var(--sym) center/20px 20px no-repeat}
+nav button:not([style*="--sym"])::before{visibility:hidden}
+nav #remove{color:var(--wine)}
 main{flex:1;min-height:0;overflow:auto;padding:0 15px;overscroll-behavior:none;position:relative}
 main.canvas{overflow:hidden;padding:0;cursor:grab;background:radial-gradient(color-mix(in srgb,var(--sub) 32%,transparent) .8px,transparent 1px) 0 0/18px 18px;border-block:1px solid var(--line);touch-action:none}
-small,select{font-size:12px;color:var(--sub)}
-h2{font-size:16px;line-height:1.35;letter-spacing:-.35px;font-weight:600;margin:10px 0}
-p{line-height:1.52;margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+small,select{font-size:var(--t-small);color:var(--sub)}
+h2{font-size:var(--t-lead);line-height:var(--lh-tight);letter-spacing:-.35px;font-weight:var(--w-bold);margin:10px 0}
+p{line-height:var(--lh-body);margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere}
 article{padding:6px 6px 10px;overflow-wrap:anywhere}
 article+article{border-top:1px solid var(--line)}
 article button{color:var(--wine);padding:5px 2px}
+.branchRow{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.branchAlt{color:var(--sub);font-size:var(--t-small);font-weight:var(--w-regular)}
+.branchAlt:hover{color:var(--wine)}
 article small{display:block}
 #world{position:absolute;transform-origin:0 0;left:0;top:0}
 #world article,form,aside{background:var(--card);border:1px solid var(--line);border-radius:17px;box-shadow:0 3px 10px #33132408,0 1px 2px #33132406}
@@ -37,13 +51,17 @@ article small{display:block}
 svg{overflow:visible;position:absolute;pointer-events:none}
 aside{position:absolute;z-index:2;top:59px;right:14px;padding:2px}
 aside button{padding:5px 9px}
-blockquote{margin:6px 0 10px;padding-left:10px;border-left:2px solid var(--wine);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--sub);max-height:75px;overflow:auto;font:italic 15px/1.35 Georgia}
+blockquote{margin:6px 0 10px;padding-left:10px;border-left:2px solid var(--wine);white-space:pre-wrap;overflow-wrap:anywhere;color:var(--sub);max-height:75px;overflow:auto;font:italic var(--t-control)/var(--lh-snug) var(--f-serif)}
 form{margin:9px 11px 11px;padding:10px 12px 8px;flex:none}
-textarea{outline:none;resize:none;width:100%;line-height:1.4;font-size:16px;padding:3px 2px}
+textarea{outline:none;resize:none;width:100%;line-height:var(--lh-snug);font-size:var(--t-lead);padding:3px 2px}
 #send{border-radius:50%;background:#85243e;color:white;font-size:21px;width:32px;height:32px;padding:0}
 #target,#hint{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
 #target{color:var(--wine)}
-#notice{color:var(--wine);padding:4px 17px;font-size:12px;max-height:62px;overflow:auto}
+#reference:has(#target[hidden]){position:absolute;right:16px;z-index:1}
+form{position:relative}
+#notice{color:var(--wine);padding:4px 17px;font-size:var(--t-small);line-height:var(--lh-snug);max-height:96px;overflow:auto}
+.noticeActions{display:flex;gap:6px;margin-top:6px}
+.noticeActions button{background:var(--line);color:var(--wine);font-size:var(--t-small);padding:4px 10px}
 #notice:empty{display:none}
 .entry{display:block;width:100%;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:14px 4px;border-bottom:1px solid var(--line)}
 [hidden]{display:none!important}
@@ -52,21 +70,23 @@ header{padding:8px 9px 4px 15px;gap:1px}
 header button{padding:6px 7px}
 nav{max-height:calc(100vh - 55px);overflow:auto}
 #hint{display:none}
-#model,#mode{max-width:calc(50% - 19px);padding:6px 2px;font-size:11px;min-width:0}
+#model,#mode{max-width:calc(50% - 19px);padding:6px 2px;font-size:var(--t-caption);min-width:0}
 #model{color:var(--ink)}
 #model:only-child{max-width:100%}
 #send{flex:none;width:29px;height:29px}
-#enable{color:var(--wine);align-self:flex-start;margin:0 10px;font-size:12px}
+#enable{color:var(--wine);align-self:flex-start;margin:0 10px;font-size:var(--t-small)}
 #pending{margin:4px 16px;overflow:hidden;flex:none}
-#pending strong{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pending strong{display:block;font-size:var(--t-body);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pending small{display:block;color:var(--wine);margin-top:6px}
+#pending p{max-height:150px;overflow:auto;margin:6px 0;white-space:pre-wrap}
+#pending button{color:var(--wine);padding:4px 0}
 #pending small:before{content:"";display:inline-block;width:6px;height:6px;background:currentColor;border-radius:50%;margin:0 6px 1px 0}
 @media(prefers-reduced-motion:no-preference){
  #pending small:before{animation:think 1.25s var(--e-out) infinite alternate}
  @keyframes think{to{opacity:.35;transform:scale(.76)}}
 }
 @media(max-height:310px){blockquote{max-height:41px}textarea{height:35px}form{margin:4px 9px 9px;padding:7px 10px}}
-#pick{position:fixed;z-index:6;background:#85243e;color:#fff;font:italic 19px Georgia;width:32px;height:32px;border-radius:50%;padding:0;box-shadow:0 2px 10px #38081830}
+#pick{position:fixed;z-index:6;background:#85243e;color:#fff;font:italic var(--t-display) var(--f-serif);width:32px;height:32px;border-radius:50%;padding:0;box-shadow:0 2px 10px #38081830}
 @media(prefers-reduced-motion:no-preference){#pick{animation:appear var(--d-fast) var(--e-out)}}
 :root{--e-pop:linear(0,0.0219,0.0784,0.1579,0.2507,0.3494,0.4482,0.5431,0.6311,0.7105,0.7803,0.8402,0.8905,0.9316,0.9644,0.9897,1.0086,1.0219,1.0308,1.0359,1.0381,1.0382,1.0367,1.034,1.0307,1.027,1.0231,1.0194,1.0159,1.0126,1.0098,1.0073,1.0052,1.0034,1);}
 header{flex:none;gap:0;padding:6px 8px 5px 14px}
@@ -83,28 +103,31 @@ main.history{scroll-snap-type:y proximity;padding:12px 12px max(9px,calc((100vh 
 .entry:nth-child(4n+2){background:linear-gradient(125deg,#223344,#4c6274)}
 .entry:nth-child(4n+3){background:linear-gradient(125deg,#48302f,#a46348)}
 .entry:nth-child(4n){background:linear-gradient(125deg,#203833,#4a7162)}
-.entry small{color:#ffffffc9;font-size:11px}
+.entry small{color:#ffffffc9;font-size:var(--t-caption)}
 .entry strong,.entry span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
-.entry strong{font:19px/1.16 Georgia}
-.entry span{font-size:12px;font-weight:400;line-height:1.4;color:#ffffffe0}
+.entry strong{font:var(--t-display)/1.16 var(--f-serif)}
+.entry span{font-size:var(--t-small);font-weight:var(--w-regular);line-height:var(--lh-snug);color:#ffffffe0}
 .entry:focus-visible{outline:2px solid var(--wine);outline-offset:2px}
-#world .focus{float:right;font-size:12px;padding:5px 8px}
+#world .focus{float:right;font-size:var(--t-small);padding:5px 8px}
 #canvasBtn{color:var(--wine);align-self:flex-start;margin:0 12px}
 aside{top:46px}
-aside button{font-size:12px;padding:5px 7px}
-@media(max-width:260px){header button{width:24px;padding:3px}header{padding-inline:8px}header b{font-size:17px}form{padding-inline:6px;margin-inline:6px}#model,#mode{font-size:10px}}
+aside button{font-size:var(--t-small);padding:5px 7px}
+@media(max-width:260px){header button{width:24px;padding:3px}header{padding-inline:8px}header b{font-size:17px}form{padding-inline:6px;margin-inline:6px}#model,#mode{font-size:var(--t-micro)}}
 @media(max-width:220px){header b{font-size:0}header b:before{content:'M';font-size:18px}}
-@media(max-height:240px){body{overflow:auto}header{padding-block:2px}textarea{height:24px;font-size:14px}#world article{padding:8px 12px}main{min-height:12px}main:has(article){min-height:58px}main.canvas{min-height:110px}#canvasBtn{padding:3px 5px}aside{top:36px}form{margin-block:2px 6px;padding-block:4px}}
+@media(max-height:240px){body{overflow:auto}header{padding-block:2px}textarea{height:24px;font-size:var(--t-body)}#world article{padding:8px 12px}main{min-height:12px}main:has(article){min-height:58px}main.canvas{min-height:110px}#canvasBtn{padding:3px 5px}aside{top:36px}form{margin-block:2px 6px;padding-block:4px}}
 #jump{max-width:min(125px,31vw);padding:4px}
 @media(max-width:285px){#focusBtn{display:none}}
 aside{max-width:calc(100vw - 20px)}
 #historyBtn{width:auto;padding:0 4px;display:block}
-#historyBtn[aria-pressed=true]{background:var(--line)}
-#homeSearch{display:flex;align-items:center;margin:3px 12px 5px;border:1px solid var(--line);background:var(--card);color:var(--sub);padding:8px 11px;font-weight:400}
+#historyBtn:hover,#historyBtn[aria-pressed=true]{background:none}
+/* The wordmark rests in saturated pink and mutes on hover, focus and while History is open. Color only, no box. */
+#historyBtn b{color:var(--wine-vivid);transition:color var(--d-fast) var(--e-out)}
+#historyBtn:hover b,#historyBtn:focus-visible b,#historyBtn[aria-pressed=true] b{color:color-mix(in srgb,var(--wine) 55%,var(--sub))}
+#homeSearch{display:flex;align-items:center;margin:3px 12px 5px;border:1px solid var(--line);background:var(--card);color:var(--sub);padding:8px 11px;font-weight:var(--w-regular)}
 #branchNav{padding-right:10px}
 #back,#forward{font-size:17px;padding:4px 9px}
-#forward:not(:disabled){font-size:14px;color:var(--wine)}
-#choices,dialog{border:1px solid var(--line);background:var(--card);color:var(--ink);padding:6px;border-radius:15px;box-shadow:0 9px 27px #22121c26}
+#forward:not(:disabled){font-size:var(--t-body);color:var(--wine)}
+#choices,dialog{border:1px solid var(--line);background:var(--surface);backdrop-filter:blur(18px);color:var(--ink);padding:6px;border-radius:15px;box-shadow:0 9px 27px #22121c26}
 #choices{position:absolute;right:10px;top:73px;max-height:calc(100vh - 90px);max-width:calc(100vw - 20px);overflow:auto;z-index:7}
 #choices button,#results button{display:block;width:100%;text-align:left;overflow-wrap:anywhere;padding:9px}
 dialog{width:min(420px,calc(100vw - 20px));max-height:calc(100vh - 20px);overflow:hidden}
@@ -112,20 +135,150 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 #results{overflow:auto;max-height:calc(100vh - 84px)}
 #results strong,#results small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #results small{margin-top:4px}
-#results p{font-size:13px;padding:0 10px;color:var(--sub)}
+#results p{font-size:var(--t-control);line-height:var(--lh-snug);padding:0 10px;color:var(--sub)}
 #query{margin:2px;flex:1}
 @media(max-height:220px){#homeSearch{padding-block:3px}}
-#prefs{width:min(370px,calc(100vw - 18px));overflow:auto;padding:12px;max-height:calc(100vh - 16px)}
+#prefs{background:var(--bg);width:calc(100vw - 16px);height:calc(100vh - 16px);max-width:none;max-height:none;padding:0;overflow:hidden}
+#prefMain{overflow:auto;padding:0 16px 16px;min-width:0}
 #prefs h2{margin:3px 0}
-#prefs .row{justify-content:space-between;font-size:13px}
+#prefs h3{font-size:var(--t-small);font-weight:var(--w-bold);color:var(--sub);margin:0}
+#prefs .grp{margin:18px 0 6px;min-height:24px}
+#prefs .pref-inner>.grp:first-child{margin-top:4px}
+#prefs .row{justify-content:space-between;font-size:var(--t-control)}
 #prefs button{color:var(--wine);background:var(--bg);padding:5px 8px}
-#prefs section{padding:9px 0;border-top:1px solid var(--line);margin-top:8px}
-#prefs small{display:block;overflow-wrap:anywhere;line-height:1.4;margin:6px 0}
+#prefs section[hidden]{display:none}
+#prefs small{display:block;overflow-wrap:anywhere;line-height:var(--lh-snug);margin:6px 0}
 #prefs .row+.row{margin-top:4px}
-#prefs #prefError{color:var(--wine);white-space:normal}
-#prefs .sticky{position:sticky;top:-12px;padding:8px 0;background:var(--card)}
+#prefs small+.row{margin-top:10px}
+#prefs #prefError{color:var(--wine);white-space:normal;margin:0}
+#prefs #prefError:empty{display:none}
+#prefs .sticky{position:sticky;top:0;z-index:1;padding:12px 0 8px;background:var(--bg)}
+#prefs .about b{font-size:34px}
+#prefs .about p{margin:4px 0 10px;font-weight:var(--w-medium)}
+#prefs[open]{display:block}
+#prefMain{height:100%;box-sizing:border-box}
+#prefs .pref-header{display:flex;align-items:center;gap:8px;width:100%;text-align:left;color:var(--ink);background:none;border-radius:0;padding:8px 2px;border-top:1px solid var(--line);font-weight:var(--w-medium)}
+#prefs .pref-header:hover{color:var(--wine)}
+#prefs .pref-header:focus-visible{outline:2px solid var(--wine);outline-offset:-2px}
+#prefs .pref-inner::after{content:"";display:block;height:10px}
+#chooseSize{display:inline-flex;align-items:center;gap:6px}
+#chooseSize::before,#prefs .pref-header::before{content:'';width:20px;height:20px;flex:none;background:currentColor;-webkit-mask:var(--sym) center/20px 20px no-repeat;mask:var(--sym) center/20px 20px no-repeat}
+#prefs .pref-header::after{content:'›';margin-left:auto;font-size:20px;transform:rotate(0deg);transition:transform var(--d-fast) var(--e-out)}
+#prefs .pref-header[aria-expanded=true]::after{transform:rotate(90deg)}
+#prefs .pref-body{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--d-fast) var(--e-out)}
+#prefs .pref-body.open{grid-template-rows:1fr}
+#prefs .pref-inner{overflow:hidden;min-height:0}
+@media(prefers-reduced-motion:reduce){#prefs .pref-body,#prefs .pref-header::after{transition:none}}
+#prefs input[type=checkbox]{accent-color:var(--wine);width:15px;height:15px;cursor:pointer}
+#prefs select{background:var(--bg);color:var(--wine);border:1px solid var(--line);padding:5px 8px;font-size:var(--t-control)}
+#modelRows{margin-top:6px}
+.mrow{display:flex;align-items:center;gap:6px;padding:6px 0;border-top:1px solid var(--line);font-size:var(--t-control)}
+.mrow:first-child{border-top:none}
+.mrow div{flex:1;min-width:0}
+.mrow div b,.mrow div span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#prefs .mrow b{font:inherit;font-weight:var(--w-medium);color:var(--ink);letter-spacing:0}
+.mrow span{font-size:var(--t-small);color:var(--sub)}
+#prefs .mrow button{padding:4px 7px;font-size:var(--t-small)}
+#prefs .mrow small{margin:2px 0 0}
+#addModel{margin-top:8px}
+#addModel summary{cursor:pointer;color:var(--wine);font-size:var(--t-control);font-weight:var(--w-medium);padding:4px 0}
+.mform{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.mform input{padding:6px 8px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit;font-size:var(--t-control)}
+.mform [hidden]{display:none!important}
+#mStatus.ok{color:var(--sub)} #mStatus.error,.mrow small.error{color:var(--wine)}
+#prefs .slider{display:block;margin-top:8px}
+#prefs .slider output{color:var(--sub);font-variant-numeric:tabular-nums}
+#prefs input[type=range]{display:block;width:100%;margin:4px 0 0;accent-color:var(--wine);cursor:pointer}
 #keys button{min-width:57px}
-#attach{font-size:12px;padding:3px 10px;color:var(--wine)}
+#sizePicker{position:fixed;inset:0;width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:var(--bg);color:var(--ink);overflow:auto}
+body.sizing>:not(#sizePicker){display:none!important}
+body.sizing #sizePicker{background:transparent;backdrop-filter:none;box-shadow:none}
+#sizePicker::backdrop{background:transparent;backdrop-filter:none}
+.sizePickerInner{height:100%;display:flex;flex-direction:column}
+.sizeSample{flex:1;min-height:0;display:flex;flex-direction:column;overflow:auto}
+.sizeSample header button:first-child{width:auto;padding-inline:0}
+.sizeSample header button:nth-child(3),.sizeSample header button:last-child{font-size:20px}
+.sizeSample article{padding:0 20px;margin-bottom:auto}
+.sizeSample form{margin-block:3px 8px;padding:6px 10px}
+.sizeSample select{font-size:var(--t-caption);padding:5px 2px;min-width:0}
+.sizeSample form button{background:#85243e;color:white;width:29px;height:29px;padding:0;border-radius:50%;font-size:20px;flex:none}
+.sizeSegments{display:flex;justify-content:center;gap:2px;padding:2px}.sizeSegments button{font-size:var(--t-small);padding:4px 10px}.sizeSegments button[aria-pressed=true]{background:#85243e;color:white}.sizeSample article h2{margin:2px 0}.sizeSample article p{margin:3px 0}
+.sizeSample form{margin-top:auto}
+#chooseSize{flex:none}
+#winSizeNote{text-align:right}
+#sizeAnswerTools .tools{margin-bottom:0}
+@media(max-height:370px){.sizeSample textarea{height:25px}.sizeSample form{padding-block:3px}.sizeSample article{font-size:var(--t-control)}}
+.sizePickerTop,.sizePickerControls{display:flex;align-items:center;gap:3px;padding:0 14px;justify-content:space-between}
+.sizePickerTop{border-top:1px solid var(--line);padding-top:9px}
+#sizeReadout{font-variant-numeric:tabular-nums;font-weight:var(--w-medium);white-space:nowrap}
+.sizePickerControls{padding-block:6px 12px}
+.sizePickerControls button{font-size:var(--t-small);padding:6px}
+#sizeDone{background:#85243e;color:white;padding-inline:13px}
+#sizeCancel{margin-left:auto}
+@media(max-width:275px){.sizePickerControls,.sizePickerTop{padding-inline:8px}.sizePickerControls button,#sizeDone{padding-inline:4px}.sizePickerTop small{font-size:var(--t-micro)}}
+@media(max-height:340px){.sizeSample p{margin:3px 0}.sizeSample h2{margin:2px 0}.sizeSample textarea{height:26px}}
+#onboarding{width:min(370px,calc(100vw - 18px));overflow:auto;padding:18px;max-height:calc(100vh - 16px)}
+#onboardSizeNote{white-space:pre-line}
+#onboardSize .row{flex-direction:column;align-items:flex-start}
+#onboarding h2{margin:8px 0} #onboarding p{font-size:var(--t-control);line-height:var(--lh-body);color:var(--sub)}
+#onboarding .row{justify-content:space-between;gap:8px} #onboarding button{padding:7px 10px;background:var(--bg);color:var(--wine)}
+#onboarding .progress{font-size:var(--t-caption);color:var(--sub)} #onboarding [hidden]{display:none!important}
+#attach{font-size:var(--t-small);padding:3px 10px;color:var(--wine)}
+/* Markdown answers */
+.md>:first-child{margin-top:0}
+.md p{margin:8px 0}
+.md h3,.md h4,.md h5,.md h6{margin:12px 0 4px;font-weight:var(--w-bold);line-height:var(--lh-tight)}
+.md h3{font-size:var(--t-lead)}.md h4{font-size:var(--t-body)}.md h5,.md h6{font-size:var(--t-control);color:var(--sub)}
+.md ul,.md ol{margin:6px 0;padding-left:20px}
+.md li{margin:3px 0;line-height:var(--lh-body);white-space:pre-wrap;overflow-wrap:anywhere}
+.md li::marker{color:var(--sub)}
+.md code{font:var(--t-code)/var(--lh-snug) var(--f-mono);background:var(--line);padding:1px 4px;border-radius:5px}
+.md pre{margin:8px 0;padding:9px 11px;background:var(--line);border-radius:9px;overflow:auto;max-height:280px}
+.md pre code{background:none;padding:0;font-size:var(--t-code);white-space:pre}
+.md a{color:var(--wine);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:2px;cursor:pointer}
+.md blockquote{max-height:none;font:inherit;font-style:italic}
+.md hr{border:none;border-top:1px solid var(--line);margin:10px 0}
+.tools{display:flex;gap:2px;margin:-2px 0 6px -4px}
+.tools button{color:var(--sub);font-size:var(--t-small);font-weight:var(--w-regular);padding:3px 5px}
+.tools button:hover{color:var(--wine)}
+.tools button.done{color:var(--wine)}
+#pending .md{max-height:150px;overflow:auto;margin:6px 0}
+#profile{display:block;width:100%;margin-top:8px;font-size:var(--t-control);line-height:var(--lh-snug);padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+#profile:focus{border-color:var(--wine)}
+#sizeUnavailableSetup,#prefs #sizeUnavailableSettings,#dreamStatus.error{color:var(--wine)}
+/* Branch and Float icons: same 1.7 stroke on a 24 grid as the header icons, drawn in currentColor. */
+.branchRow button{display:inline-flex;align-items:center;gap:5px}
+.ico{position:static;flex:none;width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.branchAlt .ico{width:14px;height:14px}
+@media(prefers-reduced-motion:no-preference){
+ .ico{transition:transform var(--d-fast) var(--e-out)}
+ .branchRow button:hover .ico-float{transform:translateY(-1.5px) rotate(-4deg)}
+ .branchRow button:hover .ico-branch{transform:rotate(-5deg)}
+}
+#tour{overflow:auto;background:var(--bg);padding:14px 18px}
+#tour .row{justify-content:space-between}
+#tourHeading{font-size:var(--t-display);outline:none;margin:6px 0}
+#tourHint,#tourStage{font-size:var(--t-control)}
+#tourHint{color:var(--sub);margin:4px 0 12px}
+#tourStage{display:grid;align-items:center;min-height:132px;background:var(--card);border:1px solid var(--line);border-radius:15px;padding:10px;margin-bottom:10px}
+.tour-sample{text-align:center}
+.tour-sample small,.tour-sample strong{display:block;margin:5px 0}
+.tour-sample mark{color:inherit;background:color-mix(in srgb,var(--wine) 20%,transparent);border-radius:4px;padding:2px}
+.tour-sample blockquote{margin:10px auto;width:fit-content}
+.tour-button{display:inline-flex;gap:4px;align-items:center;background:var(--bg);color:var(--wine);margin:2px;font-size:var(--t-small)}
+#tourStage .tour-bubble{position:relative;width:24px;height:24px;border-radius:50%;background:linear-gradient(100deg,#7a1f3d,#d9748f 50%,#f0a35e);vertical-align:middle}
+.tour-bubble::after{content:'';position:absolute;left:7px;top:5px;width:4px;height:14px;border-radius:2px;background:white;box-shadow:6px 3px 0 -1px white}
+.tour-note,.tour-node{display:block;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.tour-note{margin:8px auto;width:70%;text-align:left;color:var(--sub)}
+.tour-canvas{display:flex;align-items:center;justify-content:center;gap:24px;height:70px;background:radial-gradient(var(--line) 1px,transparent 1px) 0 0/12px 12px}
+.tour-child{position:relative}
+.tour-child::before{content:'';position:absolute;width:24px;right:100%;top:50%;border-top:1px solid var(--wine)}
+.tour-floating{background:none}
+.tour-floating .tour-child{transform:translateY(9px)}
+.tour-floating .tour-node{box-shadow:0 4px 12px #20091822}
+.tour-floating .tour-child::before{display:none}
+#tourNext{margin-left:auto;background:#85243e;color:white;padding-inline:16px}
+#tourSkip,#startTour{color:var(--wine)}
 </style>
 <header><button id="historyBtn" title="History" aria-label="History"><b>Margin</b></button>
 <button id="searchBtn" class="push" title="Search notes (⌘K)" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg></button>
@@ -137,17 +290,79 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <input type="search" id="historyFilter" placeholder="Search notes…" aria-label="Search notes" hidden>
 <div class="row" id="branchNav" hidden><button id="canvasBtn">‹ Canvas</button><button class="push" id="back" aria-label="Parent note">‹</button><button id="forward" aria-label="Next branch">›</button></div>
 <div id="choices" hidden></div>
-<dialog id="prefs" aria-label="Permissions and shortcuts">
-<div class="sticky"><div class="row"><h2>Settings</h2><button id="done">Done</button></div><small id="prefError" role="status"></small></div>
-<section><div class="row"><span>Accessibility</span><button id="axStatus">Check</button></div>
+<dialog id="prefs" aria-label="Settings">
+
+<div id="prefMain">
+<div class="sticky"><div class="row"><h2 id="prefTitle">Settings</h2><button id="done">Done</button></div><small id="prefError" role="status"></small></div>
+<section data-pane="general" aria-labelledby="pref-toggle-general">
+<div class="row grp"><h3>Branches</h3></div>
+<div class="row"><label for="branchSurface">Branch layout</label><select id="branchSurface"><option value="canvas">Canvas window</option><option value="screen">Screen floaters</option></select></div>
+<small>Open branches inside an expandable canvas window or as linked floating notes on screen. Option-click Branch (or use the secondary action) to switch once.</small>
+<div class="row grp"><h3>Setup</h3></div>
+<div class="row"><button id="openOnboarding">Open setup guide</button><button id="replayTour">Take a quick tour</button></div>
+</section>
+<section id="glassSection" data-pane="appearance" aria-labelledby="pref-toggle-appearance">
+<p id="sizeUnavailableSettings" class="error" role="alert" hidden></p>
+<div class="row"><button id="chooseSize" type="button">Window size…</button><small id="winSizeNote" style="margin:0"></small></div>
+<div class="row grp"><h3>Window opacity</h3><button id="resetGlass" type="button">Reset</button></div>
+<label class="slider"><span class="row"><span>Active window opacity</span><output id="glassActiveOut"></output></span><input id="glassActive" type="range" step="0.01"></label>
+<label class="slider"><span class="row"><span>Inactive window opacity</span><output id="glassInactiveOut"></output></span><input id="glassInactive" type="range" step="0.01"></label>
+<small>How solid Margin windows look when focused and in the background. Applies to every open window; dragging the inactive slider previews it on this one.</small></section>
+<section id="modelsSection" data-pane="models" aria-labelledby="pref-toggle-models">
+<div class="row"><label for="defaultModel">Default model</label><select id="defaultModel"></select></div>
+<small>New notes start with this model. You can switch any note in its model picker.</small>
+<div class="row grp"><h3>Available models</h3></div>
+<div id="modelRows"></div>
+<details id="addModel"><summary>Add a cloud model…</summary>
+<div class="mform">
+<label class="row"><span>Provider</span><select id="mProvider"><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="gemini">Google Gemini</option><option value="compatible">OpenAI-compatible</option></select></label>
+<input id="mModel" placeholder="Model id" aria-label="Model id" autocomplete="off" spellcheck="false">
+<input id="mBase" placeholder="Base URL, such as https://host/v1" aria-label="Base URL" autocomplete="off" spellcheck="false" hidden>
+<input id="mName" placeholder="Display name (optional)" aria-label="Display name" autocomplete="off">
+<input id="mKey" type="password" placeholder="API key" aria-label="API key" autocomplete="off">
+<small>The key is stored in your Mac's Keychain. It never goes into files or logs.</small>
+<div class="row"><button id="mTest" type="button">Test connection</button><button id="mAdd" type="button">Add model</button></div>
+<small id="mStatus" role="status"></small>
+</div></details></section>
+<section data-pane="capture" aria-labelledby="pref-toggle-capture">
+<div class="row grp"><h3>Selection bubble</h3></div>
+<label class="row"><span>Show selection bubble</span><input id="showBubble" type="checkbox"></label><small>Pop up the Ask Margin bubble after highlighting text. You can also toggle it in the menu bar or right-click the bubble.</small><label class="row"><span>Bubble includes window context</span><input id="bubbleWindow" type="checkbox"></label><small>Start notes opened from the selection bubble with window context. Otherwise they start with selection only.</small>
+<div class="row grp"><h3>Permissions</h3></div>
+<div class="row"><span id="accessPane">Accessibility</span><button id="axStatus">Check</button></div>
 <div class="row"><span>Screen recording</span><button id="screenStatus">Check</button></div>
-<small>In System Settings, grant access to this copy of Margin.</small>
+<small>If a switch is on but access fails, quit Margin, remove its entry and add this copy again in Privacy &amp; Security. Then reopen Margin.</small>
 <small id="appPath"></small>
 <div class="row"><button id="reveal">Show in Finder</button><button id="screenSettings">Screen settings…</button></div></section>
-<section><div class="row"><h2>Shortcuts</h2><button id="resetKeys">Reset</button></div>
-<small>Click a shortcut and press a modifier with a letter or number. Only the first shortcut works outside Margin.</small>
-<div id="keys"></div></section></dialog>
-<nav hidden><button id="config">Permissions &amp; shortcuts…</button><button id="paste">Attach copied text</button><button id="bubble">Selection bubble</button><button id="remove">Delete note</button><button id="quit">Quit Margin</button></nav>
+<section id="dreamSection" data-pane="learning" aria-labelledby="pref-toggle-learning">
+<label class="row grp"><span>Dream about how I learn</span><input id="dreaming" type="checkbox"></label>
+<small>While your Mac is idle, at most once a day, Margin dreams: it looks at how you asked and clarified (never what about) and updates this profile. Answers follow it. Turning this off stops learning; Reset clears it.</small>
+<textarea id="profile" rows="5" maxlength="1200" aria-label="Learning profile" placeholder="Nothing learned yet. You can also write your own lines, like “- Give an example before the formal version.”"></textarea>
+<small id="dreamStatus" role="status"></small>
+<div class="row"><button id="dreamNow" type="button">Dream now</button><button id="saveProfile" type="button">Save</button><button id="resetProfile" type="button">Reset</button></div></section>
+<section data-pane="shortcuts" aria-labelledby="pref-toggle-shortcuts">
+<div class="row grp"><small style="margin:0">Click a shortcut and press a modifier with a letter or number. Only the first shortcut works outside Margin.</small><button id="resetKeys">Reset</button></div>
+<div id="keys"></div></section>
+<section class="about" data-pane="about" aria-labelledby="pref-toggle-about">
+<b>Margin</b><p>Margin Anywhere</p><small id="version"></small><small id="copyright"></small></section>
+</div></dialog>
+<dialog id="tour" aria-labelledby="tourHeading">
+<div class="row"><small id="tourCount"></small><button id="tourSkip">Skip tour</button></div>
+<h2 id="tourHeading" tabindex="-1"></h2><p id="tourHint"></p>
+<div id="tourStage" aria-live="polite"></div>
+<div class="row"><button id="tourBack">Back</button><button id="tourNext">Next</button></div>
+</dialog>
+<dialog id="onboarding" aria-label="Welcome to Margin">
+<div class="row"><small class="progress" id="onboardProgress"></small><button id="onboardSkip">Skip setup</button></div>
+<h2 id="onboardTitle"></h2><p id="onboardText"></p><p id="onboardStatus" role="status"></p>
+<p id="sizeUnavailableSetup" class="error" role="alert" hidden></p>
+<div id="onboardSize" hidden>
+<div class="row"><small id="onboardSizeNote"></small><button id="onboardChooseSize" type="button">Choose window size…</button></div>
+</div>
+<div class="row"><button id="onboardAction" hidden></button></div>
+<div class="row"><button id="onboardBack">Back</button><button id="startTour" hidden>Take a quick tour</button><button id="onboardNext">Continue</button></div>
+</dialog>
+
+<nav hidden><button id="config">Settings…</button><button id="paste">Attach copied text</button><button id="bubble">Selection bubble</button><button id="remove">Delete note</button><button id="quit">Quit Margin</button></nav>
 <button id="enable" hidden>Set up automatic import…</button>
 <main></main><button id="pick" hidden title="Branch from highlight" aria-label="Branch from highlight"></button>
 <div id="pending" role="status" hidden></div>
@@ -157,23 +372,53 @@ dialog::backdrop{background:#1d0a1440;backdrop-filter:blur(3px)}
 <div class="row" id="reference"><small id="target"></small><button type="button" class="push" id="clear">×</button></div>
 <blockquote id="quote" hidden></blockquote>
 <textarea rows="2" placeholder="Ask Margin…" aria-label="Question" maxlength="2200"></textarea>
-<div class="row"><select id="model" aria-label="Answer model" title="Apple Intelligence or local Ollama"><option value="" title="Apple Intelligence">Apple</option></select><select id="mode" aria-label="Screen context"><option value="selection">Selection only</option><option value="window">Window text</option><option value="screen">Screen text</option><option value="pickWindow">Choose window…</option><option value="pickScreen">Choose display…</option></select><small id="hint"></small><button id="send" aria-label="Ask" class="push">↑</button></div>
+<div class="row"><select id="model" aria-label="Answer model" title="Answer model"><option value="" title="Apple Intelligence">Apple</option></select><select id="mode" aria-label="Screen context"><option value="selection">Selection only</option><option value="window">Window text</option><option value="screen">Screen text</option><option value="pickWindow">Choose window…</option><option value="pickScreen">Choose display…</option></select><small id="hint"></small><button id="send" aria-label="Ask" class="push">↑</button></div>
 </form>
+<dialog id="sizePicker" aria-label="Choose window size"><div class="sizePickerInner">
+<div class="sizeSegments" role="group" aria-label="Window state"><button type="button" id="sizeEmpty" aria-pressed="true">Empty</button><button type="button" id="sizeResponse" aria-pressed="false">With response</button></div>
+<div class="sizeSample">
+<article id="sizeAnswer" inert hidden><h2>Why does ice float?</h2><div id="sizeAnswerBody"></div><div id="sizeAnswerTools"></div>
+<div class="branchRow"><button id="sampleBranch"></button><button id="sampleFloat" class="branchAlt"></button></div></article>
+<form inert><textarea rows="2" placeholder="Ask Margin…"></textarea>
+<div class="row"><select><option>Apple</option></select><select><option>Selection only</option></select><button class="push">↑</button></div></form>
+</div>
+<div class="sizePickerTop"><small>Drag an edge to resize</small><output id="sizeReadout"></output></div>
+<div class="sizePickerControls"><button id="sizeReset">Reset to default</button><button id="sizeCancel">Cancel</button><button id="sizeDone">Done</button></div>
+</div></dialog>
 <script>
 const $ = s => document.querySelector(s)
-const call = (action,text='',model='') => window.webkit.messageHandlers.margin.postMessage({action,text,model})
+const call = (action,text='',model='',id='') => window.webkit.messageHandlers.margin.postMessage({action,text,model,id})
 const queue=[], model=$('#model'), pending=$('#pending')
-function occupancy(){call('occupied',current||busy||input.value||quote?'yes':'no')}
+function occupancy(){call('occupied',current||busy||input.value||quote||scope==='snapshot'?'yes':'no')}
+let modelInfo=null
+// Built-in Apple Intelligence, local Ollama models, then added cloud models (cloud:<id>).
+// A pane starts on the default model and keeps its own choice while that model exists.
+let modelRequest=0
 async function models(){
-  const installed=await call('models')
-  if(!Array.isArray(installed))return
-  const previous=model.value
-  model.length=1
-  for(const name of installed)model.add(new Option(name.replace(/:latest$/,''),name))
-  model.value=installed.includes(previous)?previous:''
+  const request=++modelRequest
+  const list=await call('modelList')
+  if(request!==modelRequest||!list||!Array.isArray(list.ollama))return
+  modelInfo=list
+  const previous=model.value, first=!model.dataset.ready
+  model.replaceChildren(new Option('Apple',''))
+  model.options[0].title='Apple Intelligence'
+  for(const name of list.ollama)model.add(new Option(name.replace(/:latest$/,''),name))
+  for(const c of list.cloud)model.add(new Option(c.name,'cloud:'+c.id))
+  const values=[...model.options].map(o=>o.value)
+  model.value=!first&&values.includes(previous)?previous:values.includes(list.default)?list.default:''
+  model.dataset.ready='yes'
+  if(prefs.open)drawModels()
 }
-const main=$('main'), input=$('textarea'), form=$('form'), menu=$('nav')
+const main=$('main'), input=$('form textarea'), form=$('form'), menu=$('nav')
 let notes=[], current, parentNote, source={}, quote='', busy=false, historyOpen=false, initialized=false
+let streamID='', streamText='', streamStage='', streamStopped=false
+function streamUpdate(id,text){if(id!==streamID||streamStopped)return;arm();const first=!streamText;streamText=text;drawPending();if(first)sizePanel()}
+function drawPending(){
+  const job=queue[0]||retrying
+  if(!busy||!job)return
+  const stop=el('button','Stop');stop.type='button';stop.onclick=()=>{logSignal({kind:'stop',length:streamText.length<200?'early':streamText.length<700?'mid':'late',styles:stylesOf(streamText)});streamStopped=true;streamStage='Stopping…';drawPending();call('stop',streamID)}
+  pending.replaceChildren(el('strong',job.question),el('small',streamStopped?'Stopping…':streamText?'Answering…':streamStage),...(streamText?[md(streamText)]:[]),stop)
+}
 input.oninput=occupancy
 const pick=$('#pick')
 let lastX=0,lastY=0,vx=1,vy=0
@@ -194,82 +439,351 @@ function el(tag,text,cls){
   return node
 }
 function sizePanel(){
-  const extra=($('#homeSearch').hidden?0:42)+($('#notice').textContent?65:0)+($('#enable').hidden?0:29)+(busy?56:0)
-  return call('canvas',wide?'yes':historyOpen||current?'452':String(Math.max(192,form.offsetHeight+66)+extra))
+  return call('canvas',wide?'yes':historyOpen||current||(busy&&streamText)?'response':'empty')
 }
 function error(e){$('#notice').textContent=e.message||String(e);sizePanel()}
-const mode=$('#mode')
-let scope='selection',wide=false,transcript='',bubble=true
-function bubbleLabel(){ $('#bubble').textContent=(bubble?'Hide':'Show')+' selection bubble' }
-async function summon(context){
-  if(!initialized){
-    models()
-    try { notes=JSON.parse(await call('load')); initialized=true }
-    catch(e){error(e);return}
+// Model failures arrive from Swift as "kind|message". Show the message with Retry and
+// Switch model instead of a stalled or blank reply.
+function describe(e){
+  const raw=e?.message||String(e), m=raw.match(/^([a-z]+)\|([\s\S]*)$/)
+  return m?{kind:m[1],text:m[2]}:{kind:'other',text:raw}
+}
+function failure(e,retry){
+  const {kind,text}=describe(e)
+  if(kind==='stopped')return
+  const box=$('#notice'), message=el('span',text), row=el('div','','noticeActions')
+  const again=el('button','Retry'), swap=el('button','Switch model')
+  again.type=swap.type='button'
+  again.onclick=()=>{box.textContent='';retry()}
+  swap.onclick=async()=>{
+    await models()
+    if(model.options.length<2){
+      message.textContent=text+' No other model is available. '+(kind==='apple'?'Start Ollama to use a local model.':'Turn on Apple Intelligence or start Ollama.')
+      return
+    }
+    model.selectedIndex=(model.selectedIndex+1)%model.options.length
+    box.textContent=''
+    retry(model.value)
   }
+  row.append(again);if(kind!=='other')row.append(swap)
+  box.replaceChildren(message,row)
+  box.dataset.kind=kind
+  sizePanel()
+}
+// A model that stops streaming for this long is treated as timed out.
+let STALL_MS=90000, watchdog, timedOut=false
+function arm(){
+  clearTimeout(watchdog)
+  watchdog=setTimeout(()=>{timedOut=streamStopped=true;streamStage='Timed out';drawPending();call('stop',streamID)},STALL_MS)
+}
+const timeoutError=()=>new Error('timeout|The model took too long to answer. Retry, or switch to another model.')
+const mode=$('#mode')
+let scope='selection',wide=false,transcript='',bubble=true,branchSurface='canvas',changingMode=false
+function bubbleLabel(){ $('#bubble').textContent=(bubble?'Hide':'Show')+' selection bubble' }
+// A spare pane loads its notes before it is shown. Summon reloads them, since
+// other panes may have saved since, but only while this pane holds no note.
+let warming
+// Preferences are read at summon time, since a spare may have waited for minutes.
+let lastPrefs=null
+function warm(){
+  if(!warming){models();warming=call('load').then(text=>{notes=JSON.parse(text);initialized=true}).catch(e=>{warming=null;throw e})}
+  return warming
+}
+async function summon(context){
+  try{
+    if(!initialized)await warm()
+    else if(!current&&!busy){models();notes=JSON.parse(await call('load'))}
+  }catch(e){error(e);return}
   if(busy){sizePanel();return}
   source=context
+  $('#snapshot')?.remove()
   scope=mode.value=context.mode||'selection'
   bubble=context.bubbles!=='no'
   bubbleLabel()
-  applyPreferences(await call('preferences'))
-  $('#enable').hidden=source.access!=='no'||!bubble
+  const fresh=await call('preferences')
+  applyPreferences(fresh)
+  // Ollama discovery can take seconds. Use the saved choice before the first send.
+  if(!current&&!input.value&&typeof fresh.defaultModel==='string'){
+    const choice=fresh.defaultModel
+    if(![...model.options].some(o=>o.value===choice))model.add(new Option(choice.startsWith('cloud:')?'Cloud':choice,choice))
+    model.value=choice
+    model.dataset.ready='yes'
+  }
+  if(!localStorage.getItem('marginOnboardingDone')&&!onboarding.open&&!tour.open)openOnboarding()
   if(!input.value && (context.quote || !current))reset(context.quote)
   else render()
-  if(context.paste==='yes'&&!quote)error('No selection returned. Copy the text, then choose ••• → Attach copied text.')
+  if(context.paste==='yes'&&!quote)error(source.access==='no'
+    ? 'Accessibility is off. Use Set up automatic import or select text and use Services → Ask Margin.'
+    : 'No selection returned. Copy the text, then choose ••• → Attach copied text.')
 }
 mode.onchange=async()=>{
   const next=mode.value
-  mode.disabled=true
-  try{await call('mode',next);scope=next;$('#notice').textContent='';sizePanel()}
-  catch(e){mode.value=scope;error(e)}
-  finally{mode.disabled=busy}
+  changingMode=mode.disabled=true
+  if(next==='pickWindow'||next==='pickScreen'){
+    $('#notice').textContent='Reading visible text…'
+    sizePanel()
+  }
+  try{
+    const result=await call('mode',next)
+    if(next==='pickWindow'||next==='pickScreen'){
+      if(typeof result!=='string'||!result.trim())throw Error('No readable text. Choose another source.')
+      transcript=result
+      const label=next==='pickWindow'?'Window':'Display'
+      $('#snapshot')?.remove()
+      const option=new Option('✓ '+label,'snapshot')
+      option.dataset.source=label
+      option.id='snapshot'
+      option.disabled=true
+      mode.add(option,3)
+      scope=mode.value='snapshot'
+    }else{
+      $('#snapshot')?.remove()
+      scope=next
+      transcript=''
+      if(next==='selection'&&!quote){
+        const selected=await call('selection')
+        if(typeof selected==='string'&&selected){ quote=selected;render() }
+      }
+    }
+    $('#notice').textContent=next==='selection'&&!quote&&!current
+      ? 'Select text in the source app, then press '+chord(bindings.toggle)+' or use Services → Ask Margin.'
+      : ''
+    occupancy()
+    sizePanel()
+  }catch(e){mode.value=scope;error(e)}
+  finally{changingMode=false;mode.disabled=false}
 }
-$('#bubble').onclick=()=>{bubble=!bubble;call('bubble',bubble?'on':'off');bubbleLabel();render()}
+$('#bubble').onclick=()=>{bubble=!bubble;$('#showBubble').checked=bubble;call('bubble',bubble?'on':'off');bubbleLabel();render()}
 $('#hide').onclick=()=>historyOpen?openHistory():call(busy?'minimize':'hide')
+function clearSnapshot(){
+  if(scope!=='snapshot')return
+  $('#snapshot')?.remove()
+  scope=mode.value='selection'
+}
 function reset(selection=''){
   if(busy)return
   focusedNote=current=parentNote=null
   historyOpen=false
+  clearSnapshot()
   input.value=transcript=''
   quote=selection
   $('#notice').textContent=''
   render()
 }
 function composer(){
-  $('#reference').hidden=!quote&&!parentNote
-  $('#target').textContent=parentNote?'Branch · '+parentNote.question:'Selection · '+source.app
+  const branchQuestion=parentNote?parentNote.question:(!current&&source.parentQuestion?source.parentQuestion:'')
+  $('#reference').hidden=!quote&&!branchQuestion
+  $('#target').hidden=!branchQuestion
+  $('#target').textContent=branchQuestion?'Branch · '+branchQuestion:''
   $('#quote').hidden=!quote
   $('#quote').textContent=quote
-  input.placeholder=parentNote?'Ask about this note…':current?'Follow up…':source.paste==='yes'&&!quote?'Paste passage or ask…':'Ask Margin…'
-  mode.hidden=!!current
-  $('#hint').textContent=busy?'Thinking…':parentNote?'New branch':current?'Follow-up':quote?'':source.app
-  mode.disabled=busy
-  mode.hidden=!!current||busy
-  $('#reference').hidden=busy||(!quote&&!parentNote)
+  input.placeholder=branchQuestion?'Ask about this note…':current?'Follow up…':source.paste==='yes'&&!quote?'Paste passage or ask…':'Ask Margin…'
+  $('#hint').textContent=busy?'Thinking…':branchQuestion?'New branch':current?'Follow-up':quote?'':source.app
+  mode.disabled=changingMode
+  mode.hidden=false
+  $('#reference').hidden=busy||(!quote&&!branchQuestion)
   $('#quote').hidden=busy||!quote
   if(busy)input.placeholder='Ask a follow-up…'
-  $('#enable').hidden=source.access!=='no'||!bubble||busy||!!current
+  $('#enable').hidden=source.access!=='no'||!!quote||busy||!!current
   occupancy()
   input.focus()
 }
-function branch(item,selection){
+function buildChain(item){
+  const parts=[]
+  for(let n=item;n;n=current?.items.find(x=>x.id===n.parent)){
+    parts.unshift([n.quote,n.question,n.answer,...(n.replies||[]).flatMap(t=>[t.question,t.answer])].filter(Boolean).join('\n'))
+  }
+  if(source.parentChain)parts.unshift(source.parentChain)
+  return parts.join('\n').slice(-2600)
+}
+async function branchOnScreen(item,selection){
   if(busy)return
+  pick.hidden=true
+  try{
+    await call('branchScreen',JSON.stringify({
+      quote:selection||'',
+      parentQuestion:item.question||'',
+      parentChain:buildChain(item),
+      parentNoteId:current?.id||'',
+      parentItemId:item.id||1
+    }))
+    getSelection()?.removeAllRanges()
+  }catch(e){error(e)}
+}
+function branch(item,selection,targetMode=branchSurface){
+  if(busy)return
+  if(targetMode==='screen')return branchOnScreen(item,selection)
   focusedNote=null
   parentNote=item
   quote=selection
+  render()
+}
+// Branch: a sprig with two leaves. Float: a balloon on a wavy string.
+const ICONS={
+  branch:'<path d="M4.5 20.5C9.5 16.4 14.4 11.2 19.5 4.5"/><path d="M9.3 15.9C6.7 14.9 5.6 12.3 6 9.6c2.7.8 3.9 3.4 3.3 6.3Z"/><path d="M14.5 10.4c2.4-.7 5 .5 6 2.9-2.6.7-5-.5-6-2.9Z"/>',
+  float:'<path d="M12 3.2c-3.4 0-5.8 2.6-5.8 5.9 0 3.6 2.9 6.4 5.8 6.9 2.9-.5 5.8-3.3 5.8-6.9 0-3.3-2.4-5.9-5.8-5.9Z"/><path d="m11 17.2 1-1.2 1 1.2Z"/><path d="M12 17.2c-1.3 1.2 1.3 2.3 0 4"/><path d="M9.1 8.1c.3-1.1 1.1-1.9 2.1-2.2"/>',
+  canvas:'<rect x="3.5" y="4.5" width="17" height="15" rx="3"/><rect x="6.8" y="8" width="4.4" height="3.4" rx="1"/><rect x="12.8" y="12.6" width="4.4" height="3.4" rx="1"/><path d="M11.2 9.7h1.6c.6 0 1 .4 1 1v1.9"/>'
+}
+function iconLabel(button,name,text){
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
+  svg.setAttribute('viewBox','0 0 24 24')
+  svg.setAttribute('aria-hidden','true')
+  svg.setAttribute('class','ico ico-'+name)
+  svg.innerHTML=ICONS[name]
+  button.replaceChildren(svg,document.createTextNode(text))
+  return button
+}
+// Markdown to DOM. Every node is built with createElement and text nodes, so model
+// output can never inject HTML. Links open in the default browser through Swift.
+function md(text=''){
+  const root=el('div','','md'), lines=String(text).replace(/\r/g,'').split('\n')
+  let para=null, list=null, i=0
+  while(i<lines.length){
+    const line=lines[i]
+    const fence=line.match(/^\s*(`{3,}|~{3,})\s*([\w+#.-]*)/)
+    if(fence){
+      para=list=null
+      const code=[]
+      const close=new RegExp('^'+fence[1][0]+'{'+fence[1].length+',}$')
+      for(i++;i<lines.length&&!close.test(lines[i].trim());i++)code.push(lines[i])
+      i++
+      const pre=document.createElement('pre'), c=document.createElement('code')
+      c.textContent=code.join('\n')
+      if(fence[2])pre.dataset.lang=fence[2]
+      pre.append(c);root.append(pre);continue
+    }
+    if(!line.trim()){para=list=null;i++;continue}
+    const heading=line.match(/^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/)
+    if(heading){
+      para=list=null
+      const h=document.createElement('h'+Math.min(6,heading[1].length+2))
+      inline(h,heading[2]);root.append(h);i++;continue
+    }
+    if(/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)){para=list=null;root.append(document.createElement('hr'));i++;continue}
+    if(/^\s*>/.test(line)){
+      para=list=null
+      const inner=[]
+      for(;i<lines.length&&/^\s*>/.test(lines[i]);i++)inner.push(lines[i].replace(/^\s*>\s?/,''))
+      const q=document.createElement('blockquote');q.append(md(inner.join('\n')));root.append(q);continue
+    }
+    const bullet=line.match(/^\s*([-*+•]|\d{1,3}[.)])\s+(.*)$/)
+    if(bullet){
+      para=null
+      const ordered=/\d/.test(bullet[1])
+      if(!list||list.ordered!==ordered){
+        list=document.createElement(ordered?'ol':'ul');list.ordered=ordered
+        if(ordered&&parseInt(bullet[1])>1)list.start=parseInt(bullet[1])
+        root.append(list)
+      }
+      const li=document.createElement('li');inline(li,bullet[2]);list.append(li);i++;continue
+    }
+    if(list&&/^\s{2,}\S/.test(line)){list.lastChild.append('\n');inline(list.lastChild,line.trim());i++;continue}
+    list=null
+    if(para)para.append('\n')
+    else{para=document.createElement('p');root.append(para)}
+    inline(para,line);i++
+  }
+  return root
+}
+const INLINE=/(`+)([\s\S]+?)\1|\*\*(?=\S)([\s\S]+?)\*\*|__(?=\S)([\s\S]+?)__|\*(?=[^\s*])([^*]+?)\*|(?<!\w)_(?=[^\s_])([^_]+?)_(?!\w)|\[([^\]]+)\]\(\s*<?((?:[^()\s<>]|\([^()\s]*\))+)>?(?:\s+"[^"]*")?\s*\)|(https?:\/\/[^\s<>()]*[^\s<>().,;:!?'"])/g
+function inline(node,text){
+  let last=0,m
+  const re=new RegExp(INLINE)
+  while((m=re.exec(text))){
+    if(m.index>last)node.append(text.slice(last,m.index))
+    if(m[1]){const c=document.createElement('code');c.textContent=m[2];node.append(c)}
+    else if(m[3]||m[4]){const b=document.createElement('strong');inline(b,m[3]||m[4]);node.append(b)}
+    else if(m[5]||m[6]){const e=document.createElement('em');inline(e,m[5]||m[6]);node.append(e)}
+    else if(m[7])node.append(link(m[8],m[7]))
+    else node.append(link(m[9]))
+    last=re.lastIndex
+  }
+  if(last<text.length)node.append(text.slice(last))
+}
+function plain(text=''){return String(text).replace(/```[\w+#.-]*\n?/g,'').replace(/[*_`#>]+/g,'').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1')}
+function link(url,label){
+  const a=document.createElement(/^(https?:|mailto:)/i.test(url)?'a':'span')
+  if(a.tagName==='A'){a.href=url;a.title=url}
+  if(label)inline(a,label);else a.textContent=url
+  return a
+}
+document.addEventListener('click',e=>{
+  const a=e.target.closest?.('.md a')
+  if(!a)return
+  e.preventDefault()
+  call('open',a.getAttribute('href')).catch(err=>error(err))
+})
+// Retry reuses the exact prompt and model of answers from this session. Older
+// answers rebuild the prompt from the note chain, without screen text.
+const retryContext=new WeakMap()
+let retrying=null
+function answerTools(target,owner){
+  const row=el('div','','tools')
+  const copy=el('button','Copy'), again=el('button','Retry')
+  copy.type=again.type='button'
+  copy.title='Copy this answer as Markdown'
+  again.title='Ask the same question again with the same context and model'
+  copy.onclick=async()=>{
+    try{await call('copy',target.answer);copy.textContent='Copied';copy.classList.add('done')}
+    catch(e){copy.textContent='Copy failed'}
+    setTimeout(()=>{copy.textContent='Copy';copy.classList.remove('done')},1400)
+  }
+  again.disabled=busy
+  again.onclick=()=>retryAnswer(target,owner)
+  row.append(copy,again)
+  return row
+}
+function rebuildPrompt(target,owner){
+  const byId=id=>current.items.find(x=>x.id===id)
+  let prior, quoted=''
+  if(owner){
+    const before=owner.replies.slice(0,owner.replies.indexOf(target)).flatMap(t=>[t.question,t.answer])
+    const up=owner.parent?byId(owner.parent):null
+    prior=[up?buildChain(up):source.parentChain||'',[owner.quote,owner.question,owner.answer,...before].filter(Boolean).join('\n')].filter(Boolean).join('\n').slice(-2600)
+  }else{
+    const up=target.parent?byId(target.parent):null
+    prior=up?buildChain(up):source.parentChain||''
+    quoted=target.quote||''
+  }
+  return 'Screen reference:\n\nPrevious notes:\n'+prior+'\nQuoted passage:\n'+quoted+'\nFinal question: '+target.question
+}
+async function retryAnswer(target,owner,choice){
+  if(busy||!current)return
+  const saved=retryContext.get(target)
+  const ctx={prompt:saved?.prompt||rebuildPrompt(target,owner),choice:choice??saved?.choice??model.value}
+  busy=true;retrying=target;call('working','yes')
+  streamID=crypto.randomUUID();streamText='';streamStopped=timedOut=false;streamStage='Thinking…'
+  $('#notice').textContent=''
+  render()
+  try{
+    arm()
+    const answer=await call('ask',ctx.prompt,ctx.choice,streamID).finally(()=>clearTimeout(watchdog))
+    if(streamStopped)throw new Error('Stopped')
+    if(!String(answer||'').trim())throw new Error('model|The model returned an empty answer.')
+    target.answer=answer
+    retryContext.set(target,ctx)
+    await save()
+  }catch(e){if(timedOut||!streamStopped)failure(timedOut?timeoutError():e,c=>retryAnswer(target,owner,c))}
+  busy=false;retrying=null;streamID='';call('working','no')
+  if(queue.length)return respond()
+  call('settled')
   render()
 }
 function makeCard(item){
   const card=el('article','','')
   card.dataset.id=item.id
   if(parentNote===item) card.classList.add('active')
-  card.append(el('small',item.parent?'Note '+item.id:current.app||'Margin note'))
+  card.append(el('small',item.parent?'Note '+item.id:current?.branchOf?.question?'Branch · '+current.branchOf.question:current.app||'Margin note'))
   if(item.quote) card.append(el('blockquote',item.quote))
-  const body=el('p',item.answer), btn=el('button','↳  Branch')
+  const body=md(item.answer), btn=iconLabel(el('button'),'branch','Branch')
+  const useScreen=!wide&&branchSurface==='screen'
+  const altMode=useScreen?'canvas':'screen'
+  const altBtn=iconLabel(el('button','','branchAlt'),useScreen?'canvas':'float',useScreen?'Canvas':'Float')
+  btn.title=useScreen?'Branch as a linked floating note · Option-click for canvas window':'Branch in canvas window · Option-click to float on screen'
+  altBtn.title=useScreen?'Open this branch in a canvas window':'Open this branch as a linked floating note on screen'
   let selected=''
   card.onmouseup=e=>{
-    if(!e.target.closest("p"))return
+    if(!e.target.closest('.md'))return
     const s=getSelection()
     selected=card.contains(s.anchorNode)&&card.contains(s.focusNode)?s.toString().trim().slice(0,2400):''
     if(selected&&!busy&&bubble){
@@ -280,20 +794,23 @@ function makeCard(item){
       pick.style.top=Math.max(0,Math.min(innerHeight-24,e.clientY+24*vy-12))+'px'
       pick.style.setProperty('--fx',-14*vx+'px')
       pick.style.setProperty('--fy',-14*vy+'px')
-      pick.onclick=()=>branch(item,selected)
+      pick.onclick=ev=>branch(item,selected,ev.altKey?altMode:(useScreen?'screen':'canvas'))
       pick.hidden=false
     }
-    btn.textContent=selected?'↳  Branch from selection':'↳  Branch'
+    iconLabel(btn,'branch',selected?'Branch from selection':'Branch')
   }
-  btn.onclick=()=>branch(item,selected)
-  card.append(el('h2',item.question),body)
-  for(const turn of item.replies||[])card.append(el('h2',turn.question),el('p',turn.answer))
+  btn.onclick=ev=>branch(item,selected,ev.altKey?altMode:(useScreen?'screen':'canvas'))
+  altBtn.onclick=()=>branch(item,selected,altMode)
+  card.append(el('h2',item.question),body,answerTools(item))
+  for(const turn of item.replies||[])card.append(el('h2',turn.question),md(turn.answer),answerTools(turn,item))
   if(wide){
     const focus=el('button','Focus','focus')
     focus.onclick=()=>showNote(item)
     card.append(focus)
   }
-  card.append(btn)
+  const actions=el('div','','branchRow')
+  actions.append(btn,altBtn)
+  card.append(actions)
   return card
 }
 
@@ -403,7 +920,7 @@ $('#minus').onclick=()=>zoom(1/1.2)
 function render(){
   menu.hidden=pick.hidden=true
   pending.hidden=!busy
-  if(busy)pending.replaceChildren(el('strong',queue[0].question,'new'),el('small','Thinking…'+(queue.length>1?' · '+(queue.length-1)+' queued':'')))
+  if(busy)drawPending()
   main.replaceChildren()
   wide=!historyOpen&&!focusedNote&&!!(parentNote||current?.items.length>1)
   displayHint()
@@ -451,32 +968,76 @@ function save(){
 form.onsubmit=e=>{
   e.preventDefault()
   const question=input.value.trim()
-  if(!question||!initialized||(!busy&&mode.disabled))return
-  queue.push({question,choice:model.value})
+  if(!question||!initialized||changingMode||(!busy&&mode.disabled))return
+  queue.push({question,choice:model.value,turnScope:scope,snapshot:scope==='snapshot'?transcript:''})
   input.value=''
   if(!busy)respond()
-  else pending.querySelector('small').textContent='Thinking… · '+(queue.length-1)+' queued'
+  else drawPending()
+}
+// Dreaming: tag how a question asks, never what about. See docs/dreaming.md.
+const ASKS={
+  example:/\b(examples?|e\.g\.|for instance|concrete(ly)?|show me|walk me through|demonstrate)\b/,
+  simpler:/\b(simpl(er|y|ify)|plain(er)? (english|words|terms)|eli5|like i'?m (5|five)|layman|easier|dumb(ed)? (it )?down)\b/,
+  shorter:/\b(shorter|tl;?dr|briefly|in short|summar(y|ize|ise)|one sentence|concise)\b/,
+  intuition:/\b(intuit\w*|why (does|is|do|would|did|are)|big picture|the point of|what does (that|this|it) mean|feel for)\b/,
+  analogy:/\b(analog\w*|metaphor|compare it|real[- ]world|everyday)\b/,
+  formal:/\b(formal(ly)?|rigou?r\w*|proofs?|prove|deriv\w*|equations?|formulas?|define|definitions?|precise(ly)?|mathematical(ly)?)\b/,
+  step:/\b(steps?|skipp?\w*|how did (you|we) get|where did|in between|missing|fill in|follows? from|jump(ed)?)\b/,
+  deeper:/\b(more detail|go deeper|deeper|elaborate|expand|tell me more|more about|in depth)\b/,
+  missed:/(^\s*(no|huh)\b|\bwrong\b|not what i|that'?s not|doesn'?t make sense|still (don'?t|confus\w*|lost)|\bconfus\w*|\blost\b|didn'?t (help|answer|get)|you missed|makes no sense)/
+}
+const CLARIFY=new Set(['example','simpler','shorter','intuition','analogy','formal','step','missed'])
+function asksOf(question){
+  const q=question.toLowerCase(), tags=Object.keys(ASKS).filter(k=>ASKS[k].test(q))
+  return tags.length?tags:['other']
+}
+function stylesOf(text=''){
+  const t=text.toLowerCase(), tags=[]
+  if(/for example|e\.g\.|for instance|imagine|suppose/.test(t))tags.push('example')
+  if(/\blike an? |think of|similar to|analog/.test(t))tags.push('analogy')
+  if(/[=∑∫√≤≥]|\bdefin|\bformula|\btheorem|\bequation/.test(t))tags.push('formal')
+  if((text.match(/^\s*(\d+[.)]|[-•*])\s/gm)||[]).length>=2)tags.push('steps')
+  if(text&&text.length<350)tags.push('short')
+  return tags
+}
+function logSignal(signal){call('signal',JSON.stringify(signal)).catch(()=>{})}
+function logQuestion(question,parent){
+  const kind=parentNote||(!current&&source.parentQuestion)?'branch':current&&parent?'followup':'ask'
+  const asks=asksOf(question)
+  const signal={kind,asks,styles:stylesOf(quote||(parent?.replies?.at(-1)?.answer)||parent?.answer||'')}
+  if(kind!=='ask')Object.assign(signal,{engaged:asks.some(a=>CLARIFY.has(a))?'clarify':'extend',quote:!!quote,phrasing:question.slice(0,140)})
+  logSignal(signal)
 }
 async function respond(){
-  const {question,choice}=queue[0]
+  const {question,choice,turnScope,snapshot}=queue[0]
   const parent=parentNote||focusedNote||current?.items.at(-1)
-  const chain=[]
-  for(let n=parent;n;n=current.items.find(x=>x.id===n.parent)){
-    chain.unshift([n.quote,n.question,n.answer,...(n.replies||[]).flatMap(t=>[t.question,t.answer])].join('\n'))
-  }
-  busy=true
+  logQuestion(question,parent)
+  const prior=buildChain(parent)
+  busy=true;call('working','yes')
+  streamID=crypto.randomUUID();streamText='';streamStopped=timedOut=false
+  streamStage=turnScope==='window'||turnScope==='screen'?'Reading window…':'Thinking…'
   $('#notice').textContent=''
   render()
   try{
-    if(!current)transcript=scope==='selection'?'':await call('read',scope)
-    const prior=chain.join('\n').slice(-2600)
+    const turnText=turnScope==='snapshot'?snapshot:turnScope==='selection'?'':await call('read',turnScope)
+    if(streamStopped)throw new Error('Stopped')
+    streamStage='Thinking…';drawPending()
     const budget=Math.max(600,7800-question.length-quote.length-prior.length)
-    const start=Math.max(0,transcript.indexOf(quote.slice(0,40))-Math.floor(budget/3))
-    const prompt='Screen reference:\n'+transcript.slice(start,start+budget)+'\nPrevious notes:\n'+prior+'\nQuoted passage:\n'+quote+'\nFinal question: '+question
-    const answer=await call('ask',prompt,choice)
-    if(!current){current={id:crypto.randomUUID(),app:source.app,items:[]};notes.unshift(current)}
-    if(parent&&!parentNote)(parent.replies??=[]).push({question,answer})
-    else current.items.push({id:current.items.length+1,parent:parent?.id,quote,question,answer})
+    const start=Math.max(0,turnText.indexOf(quote.slice(0,40))-Math.floor(budget/3))
+    const prompt='Screen reference:\n'+turnText.slice(start,start+budget)+'\nPrevious notes:\n'+prior+'\nQuoted passage:\n'+quote+'\nFinal question: '+question
+    arm()
+    const answer=await call('ask',prompt,choice,streamID).finally(()=>clearTimeout(watchdog))
+    if(streamStopped)throw new Error('Stopped')
+    if(!String(answer||'').trim())throw new Error('model|The model returned an empty answer.')
+    if(!current){
+      const app=turnScope==='snapshot'&&!quote?($('#snapshot')?.dataset.source||source.app):source.app
+      current={id:crypto.randomUUID(),app,...(source.parentQuestion?{branchOf:{noteId:source.parentNoteId||'',itemId:Number(source.parentItemId)||1,question:source.parentQuestion}}:{}),items:[]}
+      notes.unshift(current)
+    }
+    const stored={question,answer}
+    if(parent&&!parentNote)(parent.replies??=[]).push(stored)
+    else current.items.push(Object.assign(stored,{id:current.items.length+1,parent:parent?.id,quote}))
+    retryContext.set(stored,{prompt,choice})
     parentNote=null
     quote=''
     await save()
@@ -484,16 +1045,16 @@ async function respond(){
   }catch(e){
     input.value=[...queue.map(q=>q.question),input.value].filter(Boolean).join('\n')
     queue.length=0
-    error(e)
+    if(timedOut||!streamStopped)failure(timedOut?timeoutError():e,()=>form.requestSubmit())
   }
-  busy=false
+  busy=false;streamID='';call('working','no')
   if(queue.length)return respond()
   call('settled')
   render()
-  main.querySelector('article:last-of-type p:last-of-type')?.classList.add('new')
+  main.querySelector('article:last-of-type .md:last-of-type')?.classList.add('new')
 }
 input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();form.requestSubmit()}}
-$('#clear').onclick=()=>{if(!busy){if(quote)quote='';else parentNote=null;render()}}
+$('#clear').onclick=()=>{if(!busy){if(quote)quote='';else if(parentNote)parentNote=null;else if(!current&&source.parentQuestion){source.parentQuestion='';source.parentChain=''}render()}}
 const search=$('#historyFilter')
 let focusedNote=null
 function showNote(item){
@@ -527,7 +1088,7 @@ function historyCards(){
     const item=match||note.items[0]
     const card=el('button','','entry')
     const count=note.items.length
-    card.append(el('small',(note.app||'Margin')+'  ·  '+count+(count===1?' note':' notes')),el('strong',item.question),el('span',item.answer))
+    card.append(el('small',(note.app||'Margin')+'  ·  '+count+(count===1?' note':' notes')),el('strong',item.question),el('span',plain(item.answer)))
     card.onclick=()=>selectResult(note,query?item:null)
     main.append(card)
   }
@@ -548,6 +1109,7 @@ main.addEventListener('keydown',e=>{
 })
 async function openHistory(){
   if(busy)return
+  if(changingMode)return
   if(!historyOpen){
     try{await writes;notes=JSON.parse(await call('load'))}catch(e){error(e);return}
     if(busy)return
@@ -584,10 +1146,11 @@ function updateBranchNav(){
   }
 }
 function selectResult(note,item){
-  if(busy)return
+  if(busy||changingMode)return
   if(popup.open)popup.close()
   current=note
   historyOpen=false
+  clearSnapshot()
   transcript=quote=input.value=''
   parentNote=null
   focusedNote=item
@@ -604,7 +1167,7 @@ function filterPopup(){
       const match=fields.find(t=>t?.toLocaleLowerCase().includes(q))
       if(!match)continue
       const b=el('button','')
-      b.append(el('strong',item.question),el('small',match===item.question?item.answer:match))
+      b.append(el('strong',item.question),el('small',plain(match===item.question?item.answer:match)))
       b.onclick=()=>selectResult(note,item)
       results.append(b)
       if(results.children.length===60)return
@@ -643,9 +1206,33 @@ $('#remove').onclick=async e=>{
   try{await writes;await call('delete',JSON.stringify(current));reset()}catch(e){error(e)}
 }
 const prefs=$('#prefs'), keys=$('#keys')
+const PREF_PANES=[['general','General','gearshape'],['appearance','Appearance','circle.lefthalf.filled'],['models','Models','cpu'],['capture','Selection & Capture','text.viewfinder'],['learning','Learning profile','brain.head.profile'],['shortcuts','Shortcuts','command'],['about','About','info.circle']]
+function setPrefSection(id, open, persist=false){
+  const button=$('#pref-toggle-'+id), body=$('#pref-body-'+id)
+  if(!button||!body)return
+  button.setAttribute('aria-expanded',String(open));body.classList.toggle('open',open);body.inert=!open
+  if(persist)try{localStorage.setItem('marginPrefSection-'+id,String(open))}catch{}
+}
+function refreshPrefSections(){
+  for(const [id] of PREF_PANES){
+    let saved=null;try{saved=localStorage.getItem('marginPrefSection-'+id)}catch{}
+    setPrefSection(id,saved===null?(id==='general'||id==='appearance'):saved==='true')
+  }
+}
+for(const [id,label] of PREF_PANES){
+  const section=prefs.querySelector(`section[data-pane="${id}"]`)
+  const button=document.createElement('button');button.type='button';button.id='pref-toggle-'+id;button.className='pref-header';button.textContent=label
+  button.setAttribute('aria-controls','pref-body-'+id)
+  const body=document.createElement('div');body.id='pref-body-'+id;body.className='pref-body'
+  const inner=document.createElement('div');inner.className='pref-inner'
+  while(section.firstChild)inner.append(section.firstChild)
+  body.append(inner);section.append(button,body)
+  button.onclick=()=>setPrefSection(id,button.getAttribute('aria-expanded')!=='true',true)
+}
+refreshPrefSections()
 let bindings={toggle:{key:'M',flags:9},search:{key:'K',flags:1},new:{key:'N',flags:1},history:{key:'H',flags:9},collapse:{key:'M',flags:3}}
 let recording='', showHint=true
-const labels={toggle:'Show or hide Margin',search:'Search',new:'New note',history:'History',collapse:'Collapse note'}
+const labels={toggle:'Open a note (anywhere)',search:'Search',new:'New note',history:'History',collapse:'Collapse note'}
 const chord=({key,flags})=>(flags&4?'⌃':'')+(flags&2?'⌥':'')+(flags&8?'⇧':'')+(flags&1?'⌘':'')+key
 function displayHint(){
   $('#homeSearch').hidden=!showHint||historyOpen||!!current||busy||!!quote
@@ -656,16 +1243,51 @@ function displayHint(){
 }
 function applyPreferences(p){
   if(!p?.bindings)return
+  lastPrefs=p
   bindings=p.bindings
   showHint=p.hint
   source.access=p.access?'yes':'no'
-  $('#enable').hidden=p.access||!bubble||busy||!!current||historyOpen
+  $('#enable').hidden=p.access||!!quote||busy||!!current||historyOpen
+  $('#accessPane').textContent=p.accessPane||'Accessibility'
   $('#appPath').textContent=p.path
+  if(p.version)$('#version').textContent=`Version ${p.version} (${p.build})`
+  if(p.copyright)$('#copyright').textContent=p.copyright
   $('#axStatus').textContent=p.access?'Allowed':'Enable…'
   $('#screenStatus').textContent=p.screen?'Allowed':'Check'
+  if(typeof p.bubbles==='boolean'){bubble=p.bubbles;bubbleLabel()}
+  $('#showBubble').checked=bubble
+  $('#bubbleWindow').checked=!!p.bubbleWindow
+  if(p.branchSurface==='screen'||p.branchSurface==='canvas'){
+    const changed=branchSurface!==p.branchSurface
+    branchSurface=p.branchSurface
+    $('#branchSurface').value=branchSurface
+    if(changed&&initialized&&!historyOpen&&current)render()
+  }
+  if(typeof p.windowWidth==='number'&&typeof p.windowHeight==='number'){
+    const label=p.sizePickerVersion!==2?'Restart required':`Empty: ${p.windowWidth} × ${p.windowHeight} pt · With response: ${p.responseWidth} × ${p.responseHeight} pt`
+    $('#winSizeNote').textContent=label
+    $('#onboardSizeNote').textContent=label.replace(' · ','\n').replaceAll(' pt','')
+  }
+  if(typeof p.dreaming==='boolean'){
+    $('#dreaming').checked=p.dreaming
+    if(document.activeElement!==$('#profile'))$('#profile').value=p.profile||''
+    const when=p.lastDream?'Last dreamed '+new Date(p.lastDream*1000).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'Has not dreamed yet'
+    const waiting=p.signalCount===1?'1 signal waiting':p.signalCount+' signals waiting'
+    $('#dreamStatus').textContent=p.dreamingNow?'Dreaming…':when+' · '+waiting+(p.dreamError?' · '+p.dreamError:'')
+    $('#dreamStatus').classList.toggle('error',!p.dreamingNow&&!!p.dreamError)
+    $('#dreamNow').disabled=!p.dreaming||!!p.dreamingNow
+  }
+  if(typeof p.glassActive==='number'){
+    for(const [key,input] of Object.entries(glassInputs)){
+      input.min=p.glassMin;input.max=p.glassMax
+      if(document.activeElement!==input)input.value=p[key==='active'?'glassActive':'glassInactive']
+    }
+    glassLabels()
+    $('#resetGlass').disabled=!p.glassCustom
+  }
   $('#prefError').textContent=p.warning||''
   displayHint()
-  if(initialized)sizePanel()
+  if(initialized&&!$('#sizePicker').open)sizePanel()
   keyRows()
 }
 function keyRows(){
@@ -687,20 +1309,227 @@ async function changeKeys(next){
     applyPreferences(await call('preferences'))
   }catch(e){$('#prefError').textContent=e.message||String(e)}
 }
-async function preferences(){
+async function preferences(pane){
+  if(tour.open||sizePicker.open)return
   menu.hidden=true
-  if(!prefs.open){await call('settings','open');prefs.showModal()}
+  refreshPrefSections()
+  if(typeof pane==='string')setPrefSection(pane,true,true)
+  if(!prefs.open){
+    if(lastPrefs)applyPreferences(lastPrefs)
+    await call('settings','open');prefs.showModal();$('#prefMain').scrollTop=0
+  }
+  applyPreferences(await call('preferences'))
+  if(typeof pane==='string')$('#pref-toggle-'+pane)?.scrollIntoView({block:'center'})
+  models()
+}
+
+const onboarding=$('#onboarding')
+let onboardStep=0, onboardTimer, onboardChecking=false, onboardOpening=false, onboardPrefs=null, onboardModels=[]
+const onboardSteps=[
+  ['Your shortcut',()=>`Press ${chord(bindings.toggle)} to open a new Margin note from anywhere. You can change it in Settings.`],
+  ['Enable accessibility',()=>`Allow ${onboardPrefs?.accessPane||'Accessibility'} to bring selected text into Margin.`],
+  ['Screen recording',()=> 'Optional: allow screen recording to use window or screen text as context. Selection-only mode works without it.'],
+  ['Choose a model',()=> 'Margin can use Apple Intelligence or an installed local Ollama model. Enable Apple Intelligence in System Settings if needed.'],
+  ['Window size',()=> 'Resize the empty note and its response separately. Done saves both sizes.'],
+  ['Try it',()=>`Select text in another app, then press ${chord(bindings.toggle)}. Ask a question to start a note.`]
+]
+function drawOnboarding(){
+  const [title,description]=onboardSteps[onboardStep]
+  $('#onboardProgress').textContent=`${onboardStep+1} / ${onboardSteps.length}`
+  $('#onboardTitle').textContent=title; $('#onboardText').textContent=description()
+  $('#onboardStatus').textContent=onboardStep===1?(onboardPrefs?.access?'Allowed':'Not yet allowed'):onboardStep===2?(onboardPrefs?.screen?'Allowed':'Optional · not yet allowed'):onboardStep===3?((onboardPrefs?.appleModel?'Apple Intelligence available. ':'Apple Intelligence unavailable. ')+(onboardModels.length?'Local models: '+onboardModels.join(', '):'No local Ollama models detected.')) : ''
+  $('#onboardSize').hidden=onboardStep!==4
+  const action=$('#onboardAction'); action.hidden=![1,2].includes(onboardStep)
+  action.textContent=onboardStep===1?'Open accessibility settings':'Open screen settings'
+  $('#onboardBack').hidden=onboardStep===0
+  $('#startTour').hidden=onboardStep!==onboardSteps.length-1
+  $('#onboardNext').hidden=onboardStep===4
+  $('#onboardNext').textContent=onboardStep===onboardSteps.length-1?'Done':'Continue'
+}
+async function refreshOnboarding(){
+  if(onboardChecking||!onboarding.open)return
+  onboardChecking=true
+  try{onboardPrefs=await call('preferences'); if(onboardPrefs?.bindings)bindings=onboardPrefs.bindings; applyPreferences(onboardPrefs); const found=await call('models'); if(Array.isArray(found))onboardModels=found; if(onboarding.open)drawOnboarding()}
+  catch(e){if(onboarding.open)$('#onboardStatus').textContent=e.message||String(e)}
+  finally{onboardChecking=false}
+}
+async function openOnboarding(){
+  menu.hidden=true
+  onboardOpening=true
+  if(prefs.open)prefs.close()
+  await call('settings','open')
+  onboardStep=0; onboarding.showModal(); onboardOpening=false; drawOnboarding(); refreshOnboarding()
+  onboardTimer=setInterval(refreshOnboarding,1000)
+}
+$('#openOnboarding').onclick=openOnboarding
+$('#onboardBack').onclick=()=>{if(onboardStep===4)call('dismissPicker');onboardStep--;drawOnboarding();if(onboardStep===4)chooseWindowSize()}
+$('#onboardNext').onclick=()=>{if(onboardStep===onboardSteps.length-1){localStorage.setItem('marginOnboardingDone','yes');onboarding.close()}else{onboardStep++;drawOnboarding();if(onboardStep===4)chooseWindowSize()}}
+$('#onboardSkip').onclick=()=>{localStorage.setItem('marginOnboardingDone','yes');onboarding.close()}
+$('#onboardAction').onclick=()=>call(onboardStep===1?'access':'recording')
+onboarding.onclose=async()=>{clearInterval(onboardTimer);if(tour.open)return;await call('settings','close');sizePanel();input.focus()}
+
+const sizePicker=$('#sizePicker')
+const sampleHeader=$('header').cloneNode(true)
+sampleHeader.inert=true
+for(const item of sampleHeader.querySelectorAll('[id]'))item.removeAttribute('id')
+$('.sizeSample').prepend(sampleHeader)
+let sizePickerBusy=false
+$('#sizeAnswerBody').append(md('Water **expands** as it freezes.\n\nThat makes ice less dense than water.'))
+$('#sizeAnswerTools').append(answerTools({answer:'Water **expands** as it freezes.'}))
+function showSizeState(state){$('#sizeAnswer').hidden=state!=='response';$('#sizeEmpty').setAttribute('aria-pressed',state==='empty');$('#sizeResponse').setAttribute('aria-pressed',state==='response')}
+async function selectSizeState(state){if(sizePickerBusy)return;sizePickerBusy=true;try{await call('sizePicker',state);showSizeState(state);sizePickerReadout()}catch(e){$('#sizeReadout').textContent=e.message||String(e)}finally{sizePickerBusy=false}}
+$('#sizeEmpty').onclick=()=>selectSizeState('empty')
+$('#sizeResponse').onclick=()=>selectSizeState('response')
+iconLabel($('#sampleBranch'),'branch','Branch')
+iconLabel($('#sampleFloat'),'float','Float')
+function sizePickerReadout(){$('#sizeReadout').textContent=`${innerWidth} × ${innerHeight} pt`}
+window.addEventListener('resize',()=>{if(sizePicker.open)sizePickerReadout()})
+function sizePickerUnavailable(){
+  const message="Copy unsent drafts somewhere safe, then quit and reopen Margin to resize windows."
+  for(const id of ['sizeUnavailableSettings','sizeUnavailableSetup']){const alert=$('#'+id);alert.textContent=message;alert.hidden=false}
+  const target=onboarding.open?$('#sizeUnavailableSetup'):$('#sizeUnavailableSettings')
+  target.scrollIntoView({block:'center'})
+}
+async function chooseWindowSize(){
+  if(sizePickerBusy||sizePicker.open)return
+  sizePickerBusy=true
+  try{
+    const fresh=await call('preferences')
+    if(fresh?.sizePickerVersion!==2){sizePickerUnavailable();return}
+    await call('sizePicker','open-v2')
+  }
+  catch(e){$('#prefError').textContent=e.message||String(e)}
+  finally{sizePickerBusy=false}
+}
+function showSizePreview(){
+  document.body.classList.add('sizing')
+  showSizeState('empty')
+  sizePicker.showModal()
+  sizePickerReadout()
+}
+function sizePreviewFinished(saved){
+  if(saved&&onboarding.open&&onboardStep===4){onboardStep++;drawOnboarding()}
+}
+function finishSizePicker(action){
+  if(sizePicker.open&&!sizePickerBusy)call('sizePicker',action).catch(()=>{})
+}
+sizePicker.oncancel=e=>{e.preventDefault();finishSizePicker('cancel')}
+$('#chooseSize').onclick=$('#onboardChooseSize').onclick=chooseWindowSize
+$('#sizeDone').onclick=()=>finishSizePicker('done')
+$('#sizeCancel').onclick=()=>finishSizePicker('cancel')
+$('#sizeReset').onclick=async()=>{if(sizePickerBusy)return;sizePickerBusy=true;try{await call('sizePicker','reset');showSizeState('empty');sizePickerReadout()}catch(e){$('#sizeReadout').textContent=e.message||String(e)}finally{sizePickerBusy=false}}
+const glassInputs={active:$('#glassActive'),inactive:$('#glassInactive')}
+function glassLabels(){
+  $('#glassActiveOut').textContent=Math.round(glassInputs.active.value*100)+'%'
+  $('#glassInactiveOut').textContent=Math.round(glassInputs.inactive.value*100)+'%'
+}
+// Each step applies live; the release saves and syncs the other panes.
+function sendGlass(key,final){
+  glassLabels()
+  call('glassOpacity',JSON.stringify({[key]:Number(glassInputs[key].value),preview:key==='inactive'&&!final,final}))
+    .then(p=>{if(final)applyPreferences(p)}).catch(error)
+}
+for(const key of Object.keys(glassInputs)){
+  glassInputs[key].oninput=()=>sendGlass(key,false)
+  glassInputs[key].onchange=()=>sendGlass(key,true)
+}
+$('#resetGlass').onclick=async()=>{try{applyPreferences(await call('glassOpacity','reset'))}catch(err){error(err)}}
+// Settings → Models. Keys go to Swift once, into the Keychain, and are never read back.
+const PROVIDERS={anthropic:'Anthropic',openai:'OpenAI',gemini:'Google Gemini',compatible:'OpenAI-compatible'}
+const MODEL_HINTS={anthropic:'Model id, such as claude-…',openai:'Model id, such as gpt-…',gemini:'Model id, such as gemini-…',compatible:'Model id, as the server names it'}
+const plainError=e=>String(e?.message||e).replace(/^[a-z]+\|/,'')
+function modelRow(title,detail,actions=[]){
+  const row=el('div','','mrow'), text=el('div')
+  text.append(el('b',title),el('span',detail))
+  row.append(text,...actions)
+  return row
+}
+function drawModels(){
+  const list=modelInfo
+  if(!list)return
+  const pick=$('#defaultModel'), rows=$('#modelRows')
+  pick.replaceChildren(new Option('Apple Intelligence',''))
+  for(const name of list.ollama)pick.add(new Option(name.replace(/:latest$/,'')+' (Ollama)',name))
+  for(const c of list.cloud)pick.add(new Option(c.name+' ('+PROVIDERS[c.provider]+')','cloud:'+c.id))
+  pick.value=[...pick.options].some(o=>o.value===list.default)?list.default:''
+  rows.replaceChildren(
+    modelRow('Apple Intelligence',list.apple?'Built in · on this Mac':'Built in · turn it on in System Settings'),
+    modelRow('Ollama',list.ollama.length?list.ollama.length+' local model'+(list.ollama.length===1?'':'s')+': '+list.ollama.map(n=>n.replace(/:latest$/,'')).join(', '):'No local models found. Start Ollama and pull a model to use it here.'))
+  for(const c of list.cloud){
+    const status=el('small','')
+    const test=el('button','Test'), remove=el('button','Remove')
+    test.type=remove.type='button'
+    test.onclick=async()=>{
+      status.className='';status.textContent='Testing…'
+      try{const reply=await call('modelTest',JSON.stringify({id:c.id}));status.textContent='Connected · replied “'+reply.trim()+'”'}
+      catch(e){status.className='error';status.textContent=plainError(e)}
+    }
+    remove.onclick=async()=>{
+      if(remove.textContent!=='Confirm'){remove.textContent='Confirm';setTimeout(()=>remove.textContent='Remove',3000);return}
+      try{modelInfo=await call('modelRemove',c.id);drawModels()}catch(e){status.className='error';status.textContent=plainError(e)}
+    }
+    const row=modelRow(c.name,PROVIDERS[c.provider]+' · '+c.model+(c.hasKey?'':' · no key'),[test,remove])
+    row.firstChild.append(status)
+    rows.append(row)
+  }
+}
+function modelForm(){
+  return {provider:$('#mProvider').value,model:$('#mModel').value,name:$('#mName').value,baseURL:$('#mBase').value,key:$('#mKey').value}
+}
+function modelStatus(text,kind=''){$('#mStatus').className=kind;$('#mStatus').textContent=text}
+$('#mProvider').onchange=()=>{
+  const p=$('#mProvider').value
+  $('#mBase').hidden=p!=='compatible'
+  $('#mModel').placeholder=MODEL_HINTS[p]
+  $('#mKey').placeholder=p==='compatible'?'API key (if the server needs one)':'API key'
+}
+$('#mProvider').onchange()
+$('#mTest').onclick=async()=>{
+  modelStatus('Testing…')
+  try{const reply=await call('modelTest',JSON.stringify(modelForm()));modelStatus('Connected · replied “'+reply.trim()+'”','ok')}
+  catch(e){modelStatus(plainError(e),'error')}
+}
+$('#mAdd').onclick=async()=>{
+  try{
+    modelInfo=await call('modelAdd',JSON.stringify(modelForm()))
+    for(const id of ['#mModel','#mName','#mBase','#mKey'])$(id).value=''
+    modelStatus('Added. It is in every pane’s model picker now.','ok')
+    drawModels()
+  }catch(e){modelStatus(plainError(e),'error')}
+}
+$('#defaultModel').onchange=async e=>{try{await call('modelDefault',e.target.value);if(modelInfo)modelInfo.default=e.target.value}catch(err){error(err)}}
+// SF Symbols beside each "…" menu item, drawn natively and tinted with the text colour.
+const MENU_SYMBOLS={config:'gearshape',paste:'doc.on.clipboard',bubble:'text.cursor',remove:'trash',quit:'power'}
+const PAGE_SYMBOLS={...MENU_SYMBOLS,'chooseSize':'arrow.up.left.and.arrow.down.right',...Object.fromEntries(PREF_PANES.map(([id,,symbol])=>['pref-toggle-'+id,symbol]))}
+call('symbols',JSON.stringify([...new Set(Object.values(PAGE_SYMBOLS))])).then(masks=>{
+  for(const [id,name] of Object.entries(PAGE_SYMBOLS))if(masks?.[name])$('#'+id).style.setProperty('--sym',`url("${masks[name]}")`)
+}).catch(()=>{})
+$('#branchSurface').onchange=async e=>{try{await call('branchSurface',e.target.value)}catch(err){error(err);applyPreferences(await call('preferences'))}}
+$('#showBubble').onchange=async e=>{bubble=e.target.checked;bubbleLabel();try{await call('bubble',bubble?'on':'off')}catch(err){error(err);applyPreferences(await call('preferences'))}}
+$('#bubbleWindow').onchange=async e=>{try{await call('bubbleContext',e.target.checked?'on':'off')}catch(err){error(err);applyPreferences(await call('preferences'))}}
+$('#config').onclick=()=>preferences()
+$('#enable').onclick=()=>preferences('capture')
+$('#dreaming').onchange=async e=>{try{await call('dreaming',e.target.checked?'on':'off')}catch(err){error(err)}applyPreferences(await call('preferences'))}
+$('#saveProfile').onclick=async()=>{try{await call('profile',$('#profile').value);$('#profile').blur();applyPreferences(await call('preferences'))}catch(e){$('#prefError').textContent=e.message||String(e)}}
+$('#resetProfile').onclick=async e=>{
+  if(e.target.textContent!=='Confirm reset'){e.target.textContent='Confirm reset';return}
+  e.target.textContent='Reset'
+  await call('profileReset')
+  $('#profile').value=''
   applyPreferences(await call('preferences'))
 }
-$('#config').onclick=$('#enable').onclick=preferences
+$('#dreamNow').onclick=async()=>{
+  $('#dreamNow').disabled=true;$('#dreamStatus').textContent='Dreaming…'
+  try{applyPreferences(await call('dream'))}catch(e){$('#prefError').textContent=e.message||String(e)}
+}
 $('#resetKeys').onclick=()=>changeKeys(null)
 $('#done').onclick=()=>prefs.close()
-prefs.onclose=async()=>{recording='';await call('settings','close');sizePanel();input.focus()}
+prefs.onclose=async()=>{recording='';if(onboarding.open||onboardOpening)return;await call('settings','close');sizePanel();input.focus()}
 $('#reveal').onclick=()=>call('reveal')
 $('#screenSettings').onclick=()=>call('recording')
 $('#axStatus').onclick=async()=>{
   await call('access')
-  $('#prefError').textContent='In Accessibility, add the app shown below. Reopen Margin if prompted.'
+  $('#prefError').textContent='In '+$('#accessPane').textContent+', add the app shown below. Quit and reopen Margin.'
 }
 $('#screenStatus').onclick=async()=>{
   try{await call('checkCapture');$('#screenStatus').textContent='Allowed';$('#prefError').textContent=''}
@@ -735,6 +1564,7 @@ $('#quit').onclick=()=>call('quit')
 document.onkeydown=e=>{
   const flags=+e.metaKey+2*e.altKey+4*e.ctrlKey+8*e.shiftKey
   const key=e.code.replace(/^(Key|Digit)/,'')
+  if(sizePicker.open||tour.open)return
   if(prefs.open){
     if(!recording)return
     e.preventDefault()
@@ -742,7 +1572,7 @@ document.onkeydown=e=>{
     if(/^[A-Z0-9]$/.test(key))changeKeys({...bindings,[recording]:{key,flags}})
     return
   }
-  if(popup.open)return
+  if(popup.open||onboarding.open)return
   if(e.key==='Escape'&&!choices.hidden){choices.hidden=true;return}
   const matched=Object.keys(bindings).find(k=>bindings[k].key===key&&bindings[k].flags===flags)
   if(matched&&matched!=='toggle'){
@@ -757,4 +1587,107 @@ document.onkeydown=e=>{
   }
 }
 document.onclick=e=>{if(!e.target.closest('nav,#more'))menu.hidden=true;if(!e.target.closest('#forward,#choices'))choices.hidden=true}
+// Practice only. Nothing in the tour asks a model, selects outside text or saves a note.
+const tour=$('#tour'), tourStage=$('#tourStage')
+const tourSteps=[
+  ['Open a note anywhere','Use the shortcut in any app for a fresh floating note. Try the button below.'],
+  ['Bring a passage with you','Highlight text in a supported app, then click the Margin bubble. Try it on the highlighted words.'],
+  ['Ask about the passage','Send this sample question and watch the answer appear. You can stop a real reply as it streams.'],
+  ['Follow a thought','Branch links a follow-up on the canvas. Float opens it in a separate window. Try both layouts.'],
+  ['Make Margin yours','Open ••• → Settings to choose a model or edit how Margin teaches you. Explore the options below.']
+]
+let tourIndex=0, stopTour
+function showTourStep(index){
+  stopTour?.()
+  tourIndex=index
+  $('#tourCount').textContent='Practice · '+(index+1)+' of '+tourSteps.length
+  $('#tourHeading').textContent=tourSteps[index][0]
+  $('#tourHint').textContent=tourSteps[index][1]
+  $('#tourBack').hidden=index===0
+  $('#tourNext').textContent=index===tourSteps.length-1?'Finish':'Next'
+  stopTour=drawTourStep(tourStage,index,chord(bindings.toggle))
+  $('#tourHeading').focus({preventScroll:true})
+  tour.scrollTop=0
+}
+async function openTour(){
+  if(sizePicker.open)return
+  if(!tour.open){
+    if(!prefs.open&&!onboarding.open)await call('settings','open')
+    tour.showModal()
+  }
+  showTourStep(0)
+}
+$('#replayTour').onclick=()=>openTour()
+$('#startTour').onclick=()=>{
+  localStorage.setItem('marginOnboardingDone','yes')
+  openTour()
+  onboarding.close()
+}
+$('#tourBack').onclick=()=>showTourStep(tourIndex-1)
+$('#tourNext').onclick=()=>tourIndex===tourSteps.length-1?tour.close():showTourStep(tourIndex+1)
+$('#tourSkip').onclick=()=>tour.close()
+tour.onclose=async()=>{
+  stopTour?.()
+  tourStage.replaceChildren()
+  if(prefs.open||onboarding.open)return
+  await call('settings','close')
+  sizePanel()
+  input.focus()
+}
+function drawTourStep(stage,step,shortcut){
+  stage.replaceChildren()
+  let timer
+  const button=(text,fn,icon)=>{
+    const b=el('button',text,'tour-button')
+    if(icon)iconLabel(b,icon,text)
+    b.onclick=fn
+    return b
+  }
+  const sample=el('div','','tour-sample')
+  stage.append(sample)
+  if(step===0){
+    sample.append(button(shortcut,()=>{
+      sample.replaceChildren(el('b','Margin'),el('div','Ask Margin…','tour-note'))
+    }),el('small','Sample only · nothing is saved'))
+  }else if(step===1){
+    const passage=el('p','Leaves change color as ')
+    passage.append(el('mark','days get shorter'),'.')
+    const bubble=button('',()=>{
+      sample.replaceChildren(el('small','Attached to your note'),el('blockquote','days get shorter'))
+    })
+    bubble.classList.add('tour-bubble')
+    bubble.setAttribute('aria-label','Ask Margin about the highlighted words')
+    passage.append(' ',bubble)
+    sample.append(passage)
+  }else if(step===2){
+    const answer=el('p','','tour-answer')
+    const send=button('Send question ↑',()=>{
+      clearInterval(timer)
+      const text='Trees break down green chlorophyll, revealing yellow and orange pigments.'
+      answer.textContent=''
+      if(matchMedia('(prefers-reduced-motion: reduce)').matches){answer.textContent=text;return}
+      let i=0
+      timer=setInterval(()=>{answer.textContent=text.slice(0,++i);if(i===text.length)clearInterval(timer)},19)
+    })
+    sample.append(el('strong','Why do leaves change color?'),send,answer)
+  }else if(step===3){
+    const canvas=el('div','','tour-canvas')
+    canvas.append(el('span','Leaf color','tour-node'))
+    function layout(floating){
+      canvas.classList.toggle('tour-floating',floating)
+      canvas.replaceChildren(el('span','Leaf color','tour-node'),el('span','Chlorophyll','tour-node tour-child'))
+      canvas.setAttribute('aria-label',floating?'Separate floating windows':'Linked notes on the canvas')
+    }
+    sample.append(canvas,button('Branch',()=>layout(false),'branch'),button('Float',()=>layout(true),'float'))
+  }else{
+    const detail=el('p','Choose a section to see what it does.','tour-explanation')
+    sample.append(detail)
+    for(const [name,copy] of [
+      ['Models','Choose a default model or add a cloud provider. Switch models in any note.'],
+      ['Learning profile','Edit or reset your teaching preferences. Try “Start with a concrete example.”'],
+      ['Dreaming','When idle, Margin learns from how you ask for clarification. You can turn it off or choose Dream now.']
+    ])sample.append(button(name,()=>{detail.textContent=copy}))
+  }
+  return ()=>clearInterval(timer)
+}
 </script>

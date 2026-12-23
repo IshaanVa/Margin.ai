@@ -150,6 +150,7 @@ extension Companion {
             guard let self,self.collapsed else { return }
             self.panel.orderOut(nil)
             self.panel.alphaValue = 1
+            DispatchQueue.main.async { LinkOverlay.shared.refresh() }
             if self.document == nil { self.bindPin(at:self.anchor) } else { self.startTracking() }
         }
     }
@@ -165,7 +166,7 @@ extension Companion {
         guard document != nil,collapsed else { return }
         tracking = Timer.scheduledTimer(withTimeInterval:0.10,repeats:true) { [weak self] timer in
             guard let self,self.collapsed,let base = self.pinPoint else { timer.invalidate(); return }
-            guard self.sourcePID == NSWorkspace.shared.frontmostApplication?.processIdentifier else {
+            guard let app = NSWorkspace.shared.frontmostApplication, self.sourcePID == axPID(app, at: base) else {
                 if self.tab.isVisible { self.tab.orderOut(nil) }
                 return
             }
@@ -197,5 +198,6 @@ extension Companion {
         }
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(view)
+        LinkOverlay.shared.refresh()
     }
 }
