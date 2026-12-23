@@ -2,9 +2,9 @@
 
 Highlight a passage in a Mac app, click the Margin bubble, and ask a question beside the passage. Branch from an answer to explore a second question on a connected canvas.
 
-[Download the Mac preview](https://github.com/IshaanVa/Margin-Anywhere/releases/tag/v0.1.0-preview.1) · [Usage and permissions](mac/README.md)
+[Download the Mac preview](https://github.com/IshaanVa/Margin-Anywhere/releases/latest) · [Usage and permissions](mac/README.md)
 
-## Try the preview
+## Download
 
 You'll need an Apple Silicon Mac running macOS 26 or later with Apple Intelligence enabled or a supported model installed in local Ollama.
 
@@ -12,7 +12,7 @@ You'll need an Apple Silicon Mac running macOS 26 or later with Apple Intelligen
 2. Open the app and press **⇧⌘M** to summon a note. You can also use the italic M in the menu bar.
 3. Use **••• → Permissions & shortcuts** to check the running app's path, configure optional access, or change the keyboard shortcuts.
 
-The preview is signed for development and has not been notarized. If macOS blocks the downloaded app, build it locally with the macOS 26 SDK.
+The preview is signed for development and has not been notarized. If you trust the download, Control-click the app and choose Open. If blocked, use System Settings → Privacy & Security → Open Anyway after the first launch attempt, or build locally with the macOS 26 SDK.
 
 ## Build locally
 
